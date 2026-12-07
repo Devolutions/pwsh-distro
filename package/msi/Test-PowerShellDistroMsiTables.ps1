@@ -91,6 +91,8 @@ try {
   $SecureProperties = @($Secure[1] -split ';')
   if ($ProductVersion[1] -ne $MsiVersion -or $UpgradeCode[1] -ine $Codes[$Architecture] -or
       'OPPOSITE_ARCHITECTURE_INSTALLED' -notin $SecureProperties -or
+      ($Distribution -eq 'Microsoft' -and
+        ('REGISTER_MANIFEST' -notin $SecureProperties -or 'PREVIOUS_REGISTER_MANIFEST' -notin $SecureProperties)) -or
       ($Distribution -eq 'Devolutions' -and 'ENABLE_PSREMOTING' -notin $SecureProperties)) {
     throw "MSI version, own UpgradeCode, or secure custom properties are incorrect in $File."
   }
@@ -125,6 +127,20 @@ try {
         throw "Incorrect Microsoft PowerShell discovery entry: $($Entry[0])."
       }
     }
+    $SavedManifestChoice = Assert-OneRow @($Registry | Where-Object {
+      $_.Fields[1] -ieq 'Software\Microsoft\PowerShellCore\InstallerProperties' -and
+      $_.Fields[2] -eq 'RegisterManifest'
+    }) 'saved Microsoft manifest choice'
+    if ($SavedManifestChoice[0] -ne '2' -or $SavedManifestChoice[3] -ne '[REGISTER_MANIFEST]') {
+      throw 'Microsoft MSI must save the REGISTER_MANIFEST choice as a machine string value.'
+    }
+    $MicrosoftFiles = @(Get-MsiRows $Database 'SELECT File, FileName FROM File' 2)
+    foreach ($Name in 'RegisterManifest.ps1', 'PowerShell.Core.Instrumentation.man', 'PowerShell.Core.Instrumentation.dll') {
+      $FileRow = Assert-OneRow @($MicrosoftFiles | Where-Object { ($_.Fields[1] -split '\|')[-1] -eq $Name }) "Microsoft Event Logging file $Name"
+      if (-not $FileRow[0]) {
+        throw "Microsoft MSI is missing Event Logging support file $Name."
+      }
+    }
     if (@($Registry | Where-Object { $_.Fields[1] -like 'Software\Devolutions\PowerShell\*' }).Count -gt 0) {
       throw 'Microsoft MSI must not own Devolutions distribution registry entries.'
     }
@@ -141,6 +157,26 @@ try {
     $Remove = Assert-OneRow @($Actions | Where-Object { $_.Fields[0] -eq 'RemoveExistingProducts' }) 'Microsoft RemoveExistingProducts'
     $Initialize = Assert-OneRow @($Actions | Where-Object { $_.Fields[0] -eq 'InstallInitialize' }) 'Microsoft InstallInitialize'
     $Files = Assert-OneRow @($Actions | Where-Object { $_.Fields[0] -eq 'InstallFiles' }) 'Microsoft InstallFiles'
+    $ExecuteConditions = @(Get-MsiRows $Database 'SELECT Action, Condition, Sequence FROM InstallExecuteSequence' 3)
+    $RestoreManifestChoice = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'RestoreRegisterManifest' }) 'Microsoft saved manifest-choice restore'
+    $DefaultManifestChoice = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'DefaultRegisterManifest' }) 'Microsoft default manifest choice'
+    $DeleteManifestChoiceIfOff = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'DeleteRegisterManifestIfOff' }) 'Microsoft disabled manifest-choice normalization'
+    $DefaultManifestChoiceIfMissing = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'DefaultRegisterManifestIfMissing' }) 'Microsoft execute-sequence manifest default'
+    $UnregisterOnUpgrade = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'UnregisterManifestOnUpgrade' }) 'Microsoft upgrade manifest unregistration'
+    $UnregisterOnUninstall = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'UnregisterManifestOnUninstall' }) 'Microsoft uninstall manifest unregistration'
+    $Register = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'RegisterManifest' }) 'Microsoft manifest registration'
+    if ($RestoreManifestChoice[1] -ne 'NOT REGISTER_MANIFEST AND PREVIOUS_REGISTER_MANIFEST' -or
+        $DefaultManifestChoice[1] -ne 'NOT REGISTER_MANIFEST' -or
+        $DeleteManifestChoiceIfOff[1] -ne 'REGISTER_MANIFEST<>1' -or
+        $DefaultManifestChoiceIfMissing[1] -ne 'NOT REGISTER_MANIFEST' -or
+        $UnregisterOnUpgrade[1] -ne 'WIX_UPGRADE_DETECTED' -or
+        [int] $UnregisterOnUpgrade[2] -ge [int] $Remove[1] -or
+        $UnregisterOnUninstall[1] -notmatch 'Installed.*REMOVE.*ALL.*NOT UPGRADINGPRODUCTCODE.*PREVIOUS_REGISTER_MANIFEST=1' -or
+        [int] $UnregisterOnUninstall[2] -ge [int] $Files[1] -or
+        $Register[1] -ne 'NOT Installed AND REGISTER_MANIFEST=1' -or
+        [int] $Register[2] -le [int] $Files[1]) {
+      throw 'Microsoft MSI must unregister an existing manifest before upgrades/uninstalls and register it only when explicitly enabled.'
+    }
     if ([int] $Remove[1] -le [int] $Initialize[1] -or [int] $Remove[1] -ge [int] $Files[1] -or
         @($Actions | Where-Object { $_.Fields[0] -in 'EnablePSRemoting', 'InstallWindowsTerminalProfile' }).Count -gt 0) {
       throw 'Microsoft upgrades must remove the old product transactionally without running Devolutions integration actions.'
