@@ -35,6 +35,13 @@ foreach ($File in 'pwsh.exe', 'pwrshplugin.dll', 'LICENSE.txt', 'ThirdPartyNotic
     throw "MSI payload is missing $File in $Payload"
   }
 }
+if ($Distribution -eq 'Microsoft') {
+  foreach ($File in 'RegisterManifest.ps1', 'PowerShell.Core.Instrumentation.man', 'PowerShell.Core.Instrumentation.dll') {
+    if (-not (Test-Path -LiteralPath (Join-Path $Payload $File) -PathType Leaf)) {
+      throw "Microsoft MSI payload is missing Event Logging support file $File in $Payload"
+    }
+  }
+}
 
 $ExecutablePath = Join-Path $Payload 'pwsh.exe'
 $ExpectedMachine = if ($Architecture -eq 'x64') { 0x8664 } else { 0xAA64 }

@@ -33,6 +33,7 @@ $Codes = @{
   arm64 = '{1D00683B-0F84-4DB8-A64F-2F98AD42FE06}'
 }
 $RegistryPath = "HKLM:\Software\Microsoft\PowerShellCore\InstalledVersions\$($Codes[$Architecture].Trim('{}'))"
+$ManifestProviderPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{F90714A8-5509-434A-BF6D-B1624C8A19A2}'
 $TempRoot = if ($Env:RUNNER_TEMP) { $Env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
 $LogRoot = Join-Path $TempRoot "microsoft-msi-tests-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $LogRoot | Out-Null
@@ -98,6 +99,15 @@ function Assert-Installed {
   }
 }
 
+function Assert-ManifestRegistration {
+  param([bool] $Expected)
+
+  $Registered = Test-Path -LiteralPath $ManifestProviderPath
+  if ($Registered -ne $Expected) {
+    throw "Microsoft PowerShell Event Logging manifest registration was $Registered; expected $Expected."
+  }
+}
+
 $CleanupProducts = $false
 try {
   $PreviousUpgradeCode = Get-MsiUpgradeCode $PreviousMsi
@@ -132,10 +142,15 @@ try {
 
   Invoke-Msi '/i' $Msi
   Assert-Installed
+  Assert-ManifestRegistration $false
+  if ((Get-ItemProperty -LiteralPath $SavedPropertiesPath -Name RegisterManifest).RegisterManifest -ne '0') {
+    throw 'Fresh Microsoft MSI install must save REGISTER_MANIFEST=0 by default.'
+  }
   Invoke-Msi '/x' $Msi
   if (Test-Path -LiteralPath (Join-Path $InstallRoot 'pwsh.exe')) {
     throw 'Fresh Microsoft MSI uninstall left pwsh.exe behind.'
   }
+  Assert-ManifestRegistration $false
   Write-Host 'PASS MicrosoftMsiFreshInstallUsesOriginalPath'
 
   Invoke-Msi '/i' $PreviousMsi
@@ -145,6 +160,7 @@ try {
   }
   Invoke-Msi '/i' $Msi
   Assert-Installed
+  Assert-ManifestRegistration $false
   $CurrentProducts = @($Installer.RelatedProducts($Codes[$Architecture]))
   if ($CurrentProducts.Count -ne 1 -or $CurrentProducts[0] -eq $PreviousProducts[0]) {
     throw 'Upgrade did not replace the original Microsoft MSI product.'
@@ -184,6 +200,16 @@ try {
     throw 'Uninstall left the custom Microsoft installation behind.'
   }
   Write-Host 'PASS MicrosoftMsiUpgradePreservesOriginalCustomRoot'
+
+  Invoke-Msi '/i' $Msi -ExtraArguments 'REGISTER_MANIFEST=1'
+  Assert-Installed
+  Assert-ManifestRegistration $true
+  if ((Get-ItemProperty -LiteralPath $SavedPropertiesPath -Name RegisterManifest).RegisterManifest -ne '1') {
+    throw 'Microsoft MSI did not save REGISTER_MANIFEST=1.'
+  }
+  Invoke-Msi '/x' $Msi
+  Assert-ManifestRegistration $false
+  Write-Host 'PASS MicrosoftMsiRegistersAndUnregistersManifestWhenOptedIn'
 } finally {
   if ($CleanupProducts) {
     foreach ($Product in @($Installer.RelatedProducts($Codes[$Architecture]))) {

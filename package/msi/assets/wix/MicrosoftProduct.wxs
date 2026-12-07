@@ -32,6 +32,13 @@
     </Property>
     <SetProperty Id="INSTALLFOLDER" After="AppSearch" Sequence="first"
                  Value="[PREVIOUS_INSTALLFOLDER]" Condition="NOT INSTALLFOLDER AND PREVIOUS_INSTALLFOLDER" />
+    <Property Id="PREVIOUS_VERSIONFOLDER" Secure="yes" />
+    <SetProperty Id="PREVIOUS_VERSIONFOLDER" Action="SetPreviousVersionFolder" After="AppSearch"
+                 Value="[PREVIOUS_INSTALLFOLDER]\$(var.SimpleProductVersion)" Sequence="first"
+                 Condition="PREVIOUS_INSTALLFOLDER" />
+    <SetProperty Id="PREVIOUS_VERSIONFOLDER" Action="SetDefaultPreviousVersionFolder" After="SetPreviousVersionFolder"
+                 Value="[ProgramFiles64Folder]PowerShell\$(var.SimpleProductVersion)" Sequence="first"
+                 Condition="NOT PREVIOUS_VERSIONFOLDER" />
     <Property Id="ADD_PATH" Secure="yes" />
     <Property Id="PREVIOUS_ADD_PATH">
       <RegistrySearch Id="PreviousMicrosoftAddToPath" Root="HKLM"
@@ -41,6 +48,31 @@
                  Value="[PREVIOUS_ADD_PATH]" Condition="NOT ADD_PATH AND PREVIOUS_ADD_PATH" />
     <SetProperty Id="ADD_PATH" Action="DefaultAddPath" After="RestoreAddPath" Sequence="first"
                  Value="1" Condition="NOT ADD_PATH" />
+    <Property Id="REGISTER_MANIFEST" Secure="yes" />
+    <Property Id="PREVIOUS_REGISTER_MANIFEST" Secure="yes">
+      <RegistrySearch Id="PreviousMicrosoftRegisterManifest" Root="HKLM"
+                      Key="$(var.InstallerPropertiesKey)" Name="RegisterManifest" Type="raw" />
+    </Property>
+    <SetProperty Id="REGISTER_MANIFEST" Action="RestoreRegisterManifest" After="AppSearch" Sequence="first"
+                 Value="[PREVIOUS_REGISTER_MANIFEST]" Condition="NOT REGISTER_MANIFEST AND PREVIOUS_REGISTER_MANIFEST" />
+    <SetProperty Id="REGISTER_MANIFEST" Action="DefaultRegisterManifest" After="RestoreRegisterManifest" Sequence="first"
+                 Value="0" Condition="NOT REGISTER_MANIFEST" />
+    <SetProperty Id="REGISTER_MANIFEST" Action="DeleteRegisterManifestIfOff" After="DefaultRegisterManifest"
+                 Value="{}" Sequence="first" Condition="REGISTER_MANIFEST&lt;&gt;1" />
+    <SetProperty Id="REGISTER_MANIFEST" Action="DefaultRegisterManifestIfMissing" Before="InstallInitialize"
+                 Value="0" Sequence="execute" Condition="NOT REGISTER_MANIFEST" />
+    <SetProperty Id="RegisterManifest" Before="RegisterManifest" Sequence="execute"
+                 Value="&quot;[VersionFolder]pwsh.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[VersionFolder]RegisterManifest.ps1&quot;" />
+    <CustomAction Id="RegisterManifest" DllEntry="WixQuietExec" Execute="deferred" Return="check"
+                  Impersonate="no" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
+    <SetProperty Id="UnregisterManifestOnUpgrade" Before="UnregisterManifestOnUpgrade" Sequence="execute"
+                 Value="&quot;[PREVIOUS_VERSIONFOLDER]pwsh.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[PREVIOUS_VERSIONFOLDER]RegisterManifest.ps1&quot; -Unregister" />
+    <CustomAction Id="UnregisterManifestOnUpgrade" DllEntry="WixQuietExec" Execute="deferred" Return="check"
+                  Impersonate="no" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
+    <SetProperty Id="UnregisterManifestOnUninstall" Before="UnregisterManifestOnUninstall" Sequence="execute"
+                 Value="&quot;[VersionFolder]pwsh.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[VersionFolder]RegisterManifest.ps1&quot; -Unregister" />
+    <CustomAction Id="UnregisterManifestOnUninstall" DllEntry="WixQuietExec" Execute="deferred" Return="check"
+                  Impersonate="no" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="PowerShell">
@@ -63,6 +95,8 @@
                            Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
             <RegistryValue Root="HKLM" Key="$(var.InstallerPropertiesKey)"
                            Name="AddToPath" Type="string" Value="[ADD_PATH]" />
+            <RegistryValue Root="HKLM" Key="$(var.InstallerPropertiesKey)"
+                           Name="RegisterManifest" Type="string" Value="[REGISTER_MANIFEST]" />
           </Component>
         </Directory>
       </Directory>
@@ -85,6 +119,12 @@
       <ComponentRef Id="MicrosoftInstallerProperties" />
       <ComponentRef Id="MicrosoftPowerShellShortcut" />
     </Feature>
+    <InstallExecuteSequence>
+      <Custom Action="UnregisterManifestOnUpgrade" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED" />
+      <Custom Action="UnregisterManifestOnUninstall" Before="RemoveFiles"
+              Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND PREVIOUS_REGISTER_MANIFEST=1" />
+      <Custom Action="RegisterManifest" After="InstallFiles" Condition="NOT Installed AND REGISTER_MANIFEST=1" />
+    </InstallExecuteSequence>
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.MicrosoftLicenseRtf)" />
   </Package>
