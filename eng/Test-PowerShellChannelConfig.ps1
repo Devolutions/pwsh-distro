@@ -59,7 +59,7 @@ $Channel77 = Resolve-PowerShellChannelConfig -Channel '7.7'
 Assert-True ($Channel77.Channel -eq '7.7') 'Explicit 7.7 channel resolution failed.'
 Assert-True ($Channel77.SubmodulePath -eq 'pwsh-src-7.7') '7.7 submodule path mismatch.'
 Assert-True ($Channel77.TargetFramework -eq 'net11.0') '7.7 target framework mismatch.'
-Assert-True ($Channel77.PowerShellVersion -eq '7.7.0') '7.7 PowerShell version mismatch.'
+Assert-True ($Channel77.PowerShellVersion -eq '7.7.1') '7.7 PowerShell version mismatch.'
 Assert-True ($Channel77.DotnetRuntimeRef -eq 'v11.0.0') '7.7 dotnet runtime ref mismatch.'
 
 $DerivedFromFourPart = Resolve-PowerShellChannelConfig -PowerShellVersion '7.7.0.2'
