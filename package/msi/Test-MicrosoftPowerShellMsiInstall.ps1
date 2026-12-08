@@ -46,6 +46,8 @@ function Invoke-Msi {
   $Process = Start-Process msiexec.exe -ArgumentList "$Action `"$Path`" /qn /norestart /l*v `"$Log`" $ExtraArguments" -Wait -PassThru
   Write-Host "msiexec $Action $Path exited with $($Process.ExitCode). Log: $Log"
   if ($Process.ExitCode -notin @($ExpectedExitCode, $(if ($ExpectedExitCode -eq 0) { 3010 } else { $ExpectedExitCode }))) {
+    Select-String -LiteralPath $Log -SimpleMatch 'Return value 3' -Context 12,0 |
+      Select-Object -First 2 | ForEach-Object { $_.Context.PreContext; $_.Line } | Write-Host
     Get-Content -LiteralPath $Log -Tail 60 | Write-Host
     throw "msiexec returned $($Process.ExitCode), expected $ExpectedExitCode. Log: $Log"
   }
