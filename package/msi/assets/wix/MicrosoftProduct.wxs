@@ -17,7 +17,7 @@
     <Icon Id="PowerShellIcon" SourceFile="assets\Powershell_black.ico" />
     <Property Id="ARPPRODUCTICON" Value="PowerShellIcon" />
     <Property Id="ARPHELPLINK" Value="https://github.com/Devolutions/pwsh-distro" />
-    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of PowerShell is already installed." />
+    <MajorUpgrade Schedule="afterInstallExecute" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of PowerShell is already installed." />
     <Upgrade Id="$(var.OppositeUpgradeCode)">
       <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" OnlyDetect="yes"
                       Property="OPPOSITE_ARCHITECTURE_INSTALLED" />
@@ -32,13 +32,15 @@
     </Property>
     <SetProperty Id="INSTALLFOLDER" After="AppSearch" Sequence="first"
                  Value="[PREVIOUS_INSTALLFOLDER]" Condition="NOT INSTALLFOLDER AND PREVIOUS_INSTALLFOLDER" />
-    <Property Id="PREVIOUS_VERSIONFOLDER" Secure="yes" />
-    <SetProperty Id="PREVIOUS_VERSIONFOLDER" Action="SetPreviousVersionFolder" After="AppSearch"
-                 Value="[PREVIOUS_INSTALLFOLDER]\$(var.SimpleProductVersion)" Sequence="first"
-                 Condition="PREVIOUS_INSTALLFOLDER" />
-    <SetProperty Id="PREVIOUS_VERSIONFOLDER" Action="SetDefaultPreviousVersionFolder" After="SetPreviousVersionFolder"
-                 Value="[ProgramFiles64Folder]PowerShell\$(var.SimpleProductVersion)" Sequence="first"
-                 Condition="NOT PREVIOUS_VERSIONFOLDER" />
+    <Property Id="PREVIOUS_VERSIONFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousMicrosoftVersionFolder" Root="HKLM"
+                      Key="$(var.InstalledVersionKey)" Name="InstallLocation" Type="directory" />
+    </Property>
+    <Property Id="MANIFEST_PROVIDER_FOLDER" Secure="yes">
+      <!-- A file locator without a FileSearch returns the file's parent directory. -->
+      <RegistrySearch Id="PowerShellEventProviderFolder" Root="HKLM" Type="file" Name="ResourceFileName"
+                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{F90714A8-5509-434A-BF6D-B1624C8A19A2}" />
+    </Property>
     <Property Id="ADD_PATH" Secure="yes" />
     <Property Id="PREVIOUS_ADD_PATH">
       <RegistrySearch Id="PreviousMicrosoftAddToPath" Root="HKLM"
@@ -66,7 +68,7 @@
     <CustomAction Id="RegisterManifest" DllEntry="WixQuietExec" Execute="deferred" Return="check"
                   Impersonate="no" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
     <SetProperty Id="UnregisterManifestOnUpgrade" Before="UnregisterManifestOnUpgrade" Sequence="execute"
-                 Value="&quot;[PREVIOUS_VERSIONFOLDER]pwsh.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[PREVIOUS_VERSIONFOLDER]RegisterManifest.ps1&quot; -Unregister" />
+                 Value="&quot;[System64Folder]wevtutil.exe&quot; um &quot;[PREVIOUS_VERSIONFOLDER]PowerShell.Core.Instrumentation.man&quot;" />
     <CustomAction Id="UnregisterManifestOnUpgrade" DllEntry="WixQuietExec" Execute="deferred" Return="check"
                   Impersonate="no" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
     <SetProperty Id="UnregisterManifestOnUninstall" Before="UnregisterManifestOnUninstall" Sequence="execute"
@@ -120,7 +122,11 @@
       <ComponentRef Id="MicrosoftPowerShellShortcut" />
     </Feature>
     <InstallExecuteSequence>
-      <Custom Action="UnregisterManifestOnUpgrade" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED" />
+      <!-- Flush the deferred unregister while the old files exist. RemoveExistingProducts must
+           follow InstallExecute with no intervening script-generating actions (MSI error 2613). -->
+      <Custom Action="UnregisterManifestOnUpgrade" After="InstallInitialize"
+              Condition="WIX_UPGRADE_DETECTED AND PREVIOUS_VERSIONFOLDER AND MANIFEST_PROVIDER_FOLDER ~= PREVIOUS_VERSIONFOLDER" />
+      <InstallExecute After="UnregisterManifestOnUpgrade" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="UnregisterManifestOnUninstall" Before="RemoveFiles"
               Condition="Installed AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND PREVIOUS_REGISTER_MANIFEST=1" />
       <Custom Action="RegisterManifest" After="InstallFiles" Condition="NOT Installed AND REGISTER_MANIFEST=1" />

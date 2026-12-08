@@ -163,14 +163,18 @@ try {
     $DeleteManifestChoiceIfOff = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'DeleteRegisterManifestIfOff' }) 'Microsoft disabled manifest-choice normalization'
     $DefaultManifestChoiceIfMissing = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'DefaultRegisterManifestIfMissing' }) 'Microsoft execute-sequence manifest default'
     $UnregisterOnUpgrade = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'UnregisterManifestOnUpgrade' }) 'Microsoft upgrade manifest unregistration'
+    $Execute = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'InstallExecute' }) 'Microsoft upgrade script execution'
     $UnregisterOnUninstall = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'UnregisterManifestOnUninstall' }) 'Microsoft uninstall manifest unregistration'
     $Register = Assert-OneRow @($ExecuteConditions | Where-Object { $_.Fields[0] -eq 'RegisterManifest' }) 'Microsoft manifest registration'
     if ($RestoreManifestChoice[1] -ne 'NOT REGISTER_MANIFEST AND PREVIOUS_REGISTER_MANIFEST' -or
         $DefaultManifestChoice[1] -ne 'NOT REGISTER_MANIFEST' -or
         $DeleteManifestChoiceIfOff[1] -ne 'REGISTER_MANIFEST<>1' -or
         $DefaultManifestChoiceIfMissing[1] -ne 'NOT REGISTER_MANIFEST' -or
-        $UnregisterOnUpgrade[1] -ne 'WIX_UPGRADE_DETECTED' -or
-        [int] $UnregisterOnUpgrade[2] -ge [int] $Remove[1] -or
+        $UnregisterOnUpgrade[1] -ne 'WIX_UPGRADE_DETECTED AND PREVIOUS_VERSIONFOLDER AND MANIFEST_PROVIDER_FOLDER ~= PREVIOUS_VERSIONFOLDER' -or
+        [int] $Initialize[1] -ge [int] $UnregisterOnUpgrade[2] -or
+        [int] $UnregisterOnUpgrade[2] -ge [int] $Execute[2] -or
+        $Execute[1] -ne 'WIX_UPGRADE_DETECTED' -or [int] $Execute[2] -ge [int] $Remove[1] -or
+        @($Actions | Where-Object { [int] $_.Fields[1] -gt [int] $Execute[2] -and [int] $_.Fields[1] -lt [int] $Remove[1] }).Count -gt 0 -or
         $UnregisterOnUninstall[1] -notmatch 'Installed.*REMOVE.*ALL.*NOT UPGRADINGPRODUCTCODE.*PREVIOUS_REGISTER_MANIFEST=1' -or
         [int] $UnregisterOnUninstall[2] -ge [int] $Files[1] -or
         $Register[1] -ne 'NOT Installed AND REGISTER_MANIFEST=1' -or
