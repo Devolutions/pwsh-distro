@@ -431,10 +431,10 @@ Installer scripts under `package/` repackage unpacked CLI archives locally for t
 | PowerShell 7.6 (LTS) target framework | `net10.0` |
 | PowerShell 7.6 (LTS) SDK package | `Devolutions.PowerShell.SDK` / `7.6.10.0` workflow default; `7.6.10` latest published package |
 | PowerShell 7.6 (LTS) .NET runtime workflow | `v10.0.5` |
-| PowerShell 7.7 (STS) upstream release | `7.7.0` / `v7.7.0` |
-| PowerShell 7.7 (STS) downstream source ref | `downstream/v7.7.0` based on `upstream/v7.7.0` (`pwsh-src-7.7`) |
+| PowerShell 7.7 (STS) upstream release | `7.7.1` / `v7.7.1` |
+| PowerShell 7.7 (STS) downstream source ref | `downstream/v7.7.1` based on `upstream/v7.7.1` (`pwsh-src-7.7`) |
 | PowerShell 7.7 (STS) target framework | `net11.0` |
-| PowerShell 7.7 (STS) SDK package | `Devolutions.PowerShell.SDK` / `7.7.0.0` workflow default; `7.7.0` latest published package |
+| PowerShell 7.7 (STS) SDK package | `Devolutions.PowerShell.SDK` / `7.7.1.0` workflow default; `7.7.0` latest published package |
 | PowerShell 7.7 (STS) .NET runtime workflow | `v11.0.0` |
 | Latest downstream release tag | `v7.7.0.0` (`7.7` STS / `Latest`), `v7.6.10.0` (`7.6` LTS) |
 | Latest PowerShell CLI release assets | `PowerShell-<X.Y.Z.R>-<os>-<arch>.tar.gz` for Windows, macOS, Linux, and Alpine Linux on x64 and arm64 |

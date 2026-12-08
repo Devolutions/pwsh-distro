@@ -5,4 +5,4 @@
 [submodule "pwsh-src-7.7"]
 	path = pwsh-src-7.7
 	url = ./
-	branch = downstream/v7.7.0
+	branch = downstream/v7.7.1
