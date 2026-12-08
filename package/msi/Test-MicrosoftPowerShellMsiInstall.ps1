@@ -169,12 +169,13 @@ try {
   Assert-ManifestRegistration $false
   Write-Host 'PASS MicrosoftMsiFreshInstallUsesOriginalPath'
 
-  Invoke-Msi '/i' $PreviousMsi
+  Invoke-Msi '/i' $PreviousMsi -ExtraArguments 'REGISTER_MANIFEST=1'
+  Assert-ManifestRegistration $true
   $PreviousProducts = @($Installer.RelatedProducts($Codes[$Architecture]))
   if ($PreviousProducts.Count -ne 1) {
     throw 'Expected one original Microsoft MSI product before upgrade.'
   }
-  Invoke-Msi '/i' $Msi
+  Invoke-Msi '/i' $Msi -ExtraArguments 'REGISTER_MANIFEST=0'
   Assert-Installed
   Assert-ManifestRegistration $false
   $CurrentProducts = @($Installer.RelatedProducts($Codes[$Architecture]))
