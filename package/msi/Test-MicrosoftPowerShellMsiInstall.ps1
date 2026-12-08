@@ -127,6 +127,15 @@ try {
   foreach ($Code in $Codes.Values) {
     foreach ($Product in @($Installer.RelatedProducts($Code))) {
       Write-Host "Removing installed PowerShell product $Product (upgrade code $Code)."
+      # The original Microsoft MSI leaves the event provider registered on uninstall.
+      if (Test-Path -LiteralPath $ManifestProviderPath) {
+        $Resource = (Get-ItemProperty -LiteralPath $ManifestProviderPath -Name ResourceFileName).ResourceFileName
+        if ($Resource -ine (Join-Path $InstallRoot 'PowerShell.Core.Instrumentation.dll')) {
+          throw "Refusing to unregister a PowerShell event provider owned by another installation: $Resource."
+        }
+        & wevtutil.exe um (Join-Path $InstallRoot 'PowerShell.Core.Instrumentation.man')
+        if ($LASTEXITCODE -ne 0) { throw "wevtutil um failed with exit code $LASTEXITCODE." }
+      }
       Invoke-Msi '/x' $Product
     }
   }
@@ -135,10 +144,15 @@ try {
     throw "An unmanaged PowerShell installation remains at $InstallRoot."
   }
   $SavedPropertiesPath = 'HKLM:\Software\Microsoft\PowerShellCore\InstallerProperties'
-  if ((Test-Path -LiteralPath $SavedPropertiesPath) -and
-      'InstallFolder' -in (Get-Item -LiteralPath $SavedPropertiesPath).GetValueNames()) {
-    Remove-ItemProperty -LiteralPath $SavedPropertiesPath -Name InstallFolder
+  # A fresh install has neither a saved install folder nor a saved manifest choice.
+  if (Test-Path -LiteralPath $SavedPropertiesPath) {
+    foreach ($Name in 'InstallFolder', 'RegisterManifest') {
+      if ($Name -in (Get-Item -LiteralPath $SavedPropertiesPath).GetValueNames()) {
+        Remove-ItemProperty -LiteralPath $SavedPropertiesPath -Name $Name
+      }
+    }
   }
+  Assert-ManifestRegistration $false
 
   Invoke-Msi '/i' $Msi
   Assert-Installed
@@ -187,20 +201,6 @@ try {
   }
   Write-Host 'PASS MicrosoftMsiUninstallRemovesOwnedFilesAndRegistration'
 
-  $CustomRoot = Join-Path $LogRoot 'custom PowerShell'
-  $CustomInstall = Join-Path $CustomRoot "$($Version.Major)"
-  Invoke-Msi '/i' $PreviousMsi -ExtraArguments "INSTALLFOLDER=`"$CustomRoot`""
-  Invoke-Msi '/i' $Msi
-  Assert-Installed -ExpectedRoot $CustomInstall
-  if (Test-Path -LiteralPath (Join-Path $InstallRoot 'pwsh.exe')) {
-    throw 'Upgrading a custom Microsoft install unexpectedly populated the default path.'
-  }
-  Invoke-Msi '/x' $Msi
-  if (Test-Path -LiteralPath (Join-Path $CustomInstall 'pwsh.exe')) {
-    throw 'Uninstall left the custom Microsoft installation behind.'
-  }
-  Write-Host 'PASS MicrosoftMsiUpgradePreservesOriginalCustomRoot'
-
   Invoke-Msi '/i' $Msi -ExtraArguments 'REGISTER_MANIFEST=1'
   Assert-Installed
   Assert-ManifestRegistration $true
@@ -210,6 +210,23 @@ try {
   Invoke-Msi '/x' $Msi
   Assert-ManifestRegistration $false
   Write-Host 'PASS MicrosoftMsiRegistersAndUnregistersManifestWhenOptedIn'
+
+  $CustomRoot = Join-Path $LogRoot 'custom PowerShell'
+  $CustomInstall = Join-Path $CustomRoot "$($Version.Major)"
+  Invoke-Msi '/i' $PreviousMsi -ExtraArguments "INSTALLFOLDER=`"$CustomRoot`" REGISTER_MANIFEST=1"
+  Assert-ManifestRegistration $true
+  Invoke-Msi '/i' $Msi
+  Assert-Installed -ExpectedRoot $CustomInstall
+  Assert-ManifestRegistration $true
+  if (Test-Path -LiteralPath (Join-Path $InstallRoot 'pwsh.exe')) {
+    throw 'Upgrading a custom Microsoft install unexpectedly populated the default path.'
+  }
+  Invoke-Msi '/x' $Msi
+  if (Test-Path -LiteralPath (Join-Path $CustomInstall 'pwsh.exe')) {
+    throw 'Uninstall left the custom Microsoft installation behind.'
+  }
+  Assert-ManifestRegistration $false
+  Write-Host 'PASS MicrosoftMsiUpgradePreservesOriginalCustomRoot'
 } finally {
   if ($CleanupProducts) {
     foreach ($Product in @($Installer.RelatedProducts($Codes[$Architecture]))) {
