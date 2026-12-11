@@ -163,6 +163,12 @@ jobs:
           path: packages
           merge-multiple: true
 
+      - name: Pull ${{ matrix.target.image }}
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.target.image }}
+        run: sh eng/Invoke-DockerPull.sh "$IMAGE"
+
       - name: Install, run, and remove package in ${{ matrix.target.image }}
         shell: pwsh
         env:
@@ -208,6 +214,10 @@ jobs:
         with:
           name: ${{ inputs.cli_artifact_name }}
           path: archives
+
+      - name: Pull alpine:${{ matrix.alpine }}
+        shell: bash
+        run: sh eng/Invoke-DockerPull.sh "alpine:${{ matrix.alpine }}"
 
       - name: Run release-ready Alpine archive
         shell: bash
