@@ -4,12 +4,12 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'PowerShellDistroLayout.ps1')
 
 $Cases = @(
-  @{ Name = 'LtsWindowsX64RequiresUpdateScript'; Rid = 'win-x64'; Version = '7.6.10'; RequiresUpdate = $true },
-  @{ Name = 'LtsWindowsArm64RequiresUpdateScript'; Rid = 'win-arm64'; Version = '7.6.10'; RequiresUpdate = $true },
+  @{ Name = 'LtsWindowsX64RequiresUpdateScript'; Rid = 'win-x64'; Version = '7.6.11'; RequiresUpdate = $true },
+  @{ Name = 'LtsWindowsArm64RequiresUpdateScript'; Rid = 'win-arm64'; Version = '7.6.11'; RequiresUpdate = $true },
   @{ Name = 'StsWindowsX64OmitsUpdateRequirement'; Rid = 'win-x64'; Version = '7.7.0'; RequiresUpdate = $false },
   @{ Name = 'StsWindowsArm64OmitsUpdateRequirement'; Rid = 'win-arm64'; Version = '7.7.0'; RequiresUpdate = $false },
   @{ Name = 'StsWindowsPatchOmitsUpdateRequirement'; Rid = 'win-x64'; Version = '7.7.1'; RequiresUpdate = $false },
-  @{ Name = 'LinuxLtsOmitsWindowsRequirements'; Rid = 'linux-x64'; Version = '7.6.10'; RequiresUpdate = $false },
+  @{ Name = 'LinuxLtsOmitsWindowsRequirements'; Rid = 'linux-x64'; Version = '7.6.11'; RequiresUpdate = $false },
   @{ Name = 'LinuxStsOmitsWindowsRequirements'; Rid = 'linux-x64'; Version = '7.7.0'; RequiresUpdate = $false },
   @{ Name = 'MacStsOmitsWindowsRequirements'; Rid = 'osx-arm64'; Version = '7.7.0'; RequiresUpdate = $false }
 )
@@ -31,7 +31,7 @@ foreach ($Case in $Cases) {
   Write-Host "PASS $($Case.Name)"
 }
 
-$LtsPaths = @(Get-RequiredDistroRelativePaths -Rid 'win-x64' -PowerShellVersion '7.6.10')
+$LtsPaths = @(Get-RequiredDistroRelativePaths -Rid 'win-x64' -PowerShellVersion '7.6.11')
 $StsPaths = @(Get-RequiredDistroRelativePaths -Rid 'win-x64' -PowerShellVersion '7.7.0')
 $Differences = @(Compare-Object -ReferenceObject $LtsPaths -DifferenceObject $StsPaths)
 if ($Differences.Count -ne 1 -or

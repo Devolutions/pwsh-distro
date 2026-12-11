@@ -52,8 +52,8 @@ $DefaultChannel = Resolve-PowerShellChannelConfig
 Assert-True ($DefaultChannel.Channel -eq '7.6') 'Default channel resolution did not return 7.6.'
 Assert-True ($DefaultChannel.SubmodulePath -eq 'pwsh-src-7.6') '7.6 submodule path mismatch.'
 Assert-True ($DefaultChannel.TargetFramework -eq 'net10.0') '7.6 target framework mismatch.'
-Assert-True ($DefaultChannel.PowerShellVersion -eq '7.6.10') '7.6 PowerShell version mismatch.'
-Assert-True ($DefaultChannel.SdkPackageVersion -eq '7.6.10.0') '7.6 SDK package version mismatch.'
+Assert-True ($DefaultChannel.PowerShellVersion -eq '7.6.11') '7.6 PowerShell version mismatch.'
+Assert-True ($DefaultChannel.SdkPackageVersion -eq '7.6.11.0') '7.6 SDK package version mismatch.'
 
 $Channel77 = Resolve-PowerShellChannelConfig -Channel '7.7'
 Assert-True ($Channel77.Channel -eq '7.7') 'Explicit 7.7 channel resolution failed.'
@@ -65,8 +65,8 @@ Assert-True ($Channel77.DotnetRuntimeRef -eq 'v11.0.0') '7.7 dotnet runtime ref 
 $DerivedFromFourPart = Resolve-PowerShellChannelConfig -PowerShellVersion '7.7.0.2'
 Assert-True ($DerivedFromFourPart.Channel -eq '7.7') 'Version-derived channel resolution failed for 7.7.0.2.'
 
-$DerivedFromTag = Resolve-PowerShellChannelConfig -PowerShellVersion 'v7.6.10'
-Assert-True ($DerivedFromTag.Channel -eq '7.6') 'Version-derived channel resolution failed for v7.6.10.'
+$DerivedFromTag = Resolve-PowerShellChannelConfig -PowerShellVersion 'v7.6.11'
+Assert-True ($DerivedFromTag.Channel -eq '7.6') 'Version-derived channel resolution failed for v7.6.11.'
 
 Assert-Throws -Action { Resolve-PowerShellChannelConfig -Channel '7.5' } -ExpectedSubstring "Unsupported PowerShell channel '7.5'"
 Assert-Throws -Action { Resolve-PowerShellChannelConfig -Channel '7.6' -PowerShellVersion '7.7.0.0' } -ExpectedSubstring "belongs to channel '7.7'"

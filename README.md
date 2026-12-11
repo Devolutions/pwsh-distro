@@ -461,10 +461,10 @@ Installer scripts under `package/` repackage unpacked CLI archives locally for t
 | Component | Version |
 | --- | --- |
 | Default PowerShell channel | `7.6` (`eng/powershell-channels.json`) |
-| PowerShell 7.6 (LTS) upstream release | `7.6.10` / `v7.6.10` |
-| PowerShell 7.6 (LTS) downstream source ref | `downstream/v7.6.10` based on `upstream/v7.6.10` (`pwsh-src-7.6`) |
+| PowerShell 7.6 (LTS) upstream release | `7.6.11` / `v7.6.11` |
+| PowerShell 7.6 (LTS) downstream source ref | `downstream/v7.6.11` based on `upstream/v7.6.11` (`pwsh-src-7.6`) |
 | PowerShell 7.6 (LTS) target framework | `net10.0` |
-| PowerShell 7.6 (LTS) SDK package | `Devolutions.PowerShell.SDK` / `7.6.10.0` workflow default; `7.6.10` latest published package |
+| PowerShell 7.6 (LTS) SDK package | `Devolutions.PowerShell.SDK` / `7.6.11.0` workflow default; `7.6.10` latest published package |
 | PowerShell 7.6 (LTS) .NET runtime workflow | `v10.0.5` |
 | PowerShell 7.7 (STS) upstream release | `7.7.1` / `v7.7.1` |
 | PowerShell 7.7 (STS) downstream source ref | `downstream/v7.7.1` based on `upstream/v7.7.1` (`pwsh-src-7.7`) |
