@@ -175,6 +175,30 @@
     <_PowerShellSDKGeneratedConfigPath>$(IntermediateOutputPath)PowerShellSDK\powershell.config.json</_PowerShellSDKGeneratedConfigPath>
   </PropertyGroup>
 
+  <!-- NuGet does not forward contentFiles from a transitive package reference. -->
+  <PropertyGroup>
+    <_PowerShellSDKContentDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'contentFiles', 'any', 'any'))</_PowerShellSDKContentDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(_PowerShellSDKContentDir)**/*" Exclude="@(None)"
+          Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" Pack="false" Visible="false" />
+  </ItemGroup>
+
+  <!-- RID-specific hosts load System.Management.Automation (and thus PSHOME) at the app root. -->
+  <Target Name="_PowerShellSDKIncludeInProcessModules" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolvePackageAssets"
+          Condition="'$(RuntimeIdentifier)' != '' and '$(_PowerShellSDKAppHostLayoutValue)' == 'none'">
+    <PropertyGroup>
+      <_PowerShellSDKAutomationAsset>@(RuntimeCopyLocalItems->WithMetadataValue('NuGetPackageId', '$(_PowerShellSDKPackageId)')->WithMetadataValue('Filename', 'System.Management.Automation')->'%(PathInPackage)')</_PowerShellSDKAutomationAsset>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_PowerShellSDKAutomationAsset)' != ''">
+      <_PowerShellSDKInProcessModule Include="$(_PowerShellSDKContentDir)$([System.IO.Path]::GetDirectoryName('$(_PowerShellSDKAutomationAsset)'))/Modules/**/*" />
+      <Content Include="@(_PowerShellSDKInProcessModule)"
+               Link="Modules/%(_PowerShellSDKInProcessModule.RecursiveDir)%(_PowerShellSDKInProcessModule.Filename)%(_PowerShellSDKInProcessModule.Extension)" CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" Pack="false" Visible="false" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="_PowerShellSDKValidateOptions">
     <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(PowerShellSDKAppHostLayout)', '^(?i:None|Root|RuntimeNative|Both)$')) != 'True'"
            Text="PowerShellSDKAppHostLayout must be one of None, Root, RuntimeNative, or Both." />

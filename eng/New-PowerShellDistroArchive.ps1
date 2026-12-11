@@ -966,6 +966,7 @@ $CustomRuntimeMappingBlock
 $CustomRuntimeMappingBlock
     <packageSource key="powershell-sdk">
       <package pattern="$EscapedPackageId" />
+      <package pattern="$EscapedPackageId.Slim" />
     </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />
@@ -985,6 +986,7 @@ $CustomRuntimeMappingBlock
   <packageSourceMapping>
     <packageSource key="powershell-sdk">
       <package pattern="$EscapedPackageId" />
+      <package pattern="$EscapedPackageId.Slim" />
     </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />
@@ -1009,7 +1011,9 @@ $CustomRuntimeMappingBlock
       throw "PowerShell CLI restore graph is missing compatibility dependency '$DependencyId'."
     }
   }
-  $PackageRoot = Get-RestoredSdkPackageRoot -PackagesDirectory $PackagesDirectory -PackageId $PackageId -PackageVersion $PackageVersion
+  # Older releases kept the payload in SDK; the full SDK now depends on the Slim payload.
+  $PayloadPackageId = if ($RestoredPackageIds -contains "$PackageId.Slim") { "$PackageId.Slim" } else { $PackageId }
+  $PackageRoot = Get-RestoredSdkPackageRoot -PackagesDirectory $PackagesDirectory -PackageId $PayloadPackageId -PackageVersion $PackageVersion
   if (-not [string]::IsNullOrWhiteSpace($LinuxAppHostPath)) {
     Set-LinuxAppHost -PackageRoot $PackageRoot -Rid $RuntimeIdentifier -AppHostPath $LinuxAppHostPath
   }
@@ -1055,7 +1059,7 @@ $CustomRuntimeMappingBlock
     -Root $OutputDirectoryPath `
     -PowerShellSourceRoot $ResolvedPowerShellSourceRoot `
     -PackagesDirectory $PackagesDirectory `
-    -PackageId $PackageId `
+    -PackageId $PayloadPackageId `
     -PackageVersion $PackageVersion `
     -TargetFramework $TargetFramework `
     -RuntimeIdentifier $RuntimeIdentifier

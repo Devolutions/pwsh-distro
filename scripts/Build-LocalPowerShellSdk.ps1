@@ -10,6 +10,8 @@ param(
 
   [string] $PackageId = 'Devolutions.PowerShell.SDK',
 
+  [string] $SlimPackageId = "$PackageId.Slim",
+
   [string] $SdkPackageVersion,
 
   [string] $VendorName = 'Devolutions',
@@ -480,7 +482,7 @@ try {
     -SourceDirectory ($SourceBuiltAssemblyDirectories + @($AppHostOutputPath)) `
     -DestinationDirectory $PackageRuntimePath
 
-  $SdkStagePath = Join-Path $PackageStageRoot $PackageId
+  $SdkStagePath = Join-Path $PackageStageRoot $SlimPackageId
   $SourceBuiltAssemblyDirectoriesByPackagePath = @{
     "ref/$TargetFramework" = $SourceBuiltAssemblyDirectories + @($PackageRuntimePath, $AppHostOutputPath)
     "runtimes/$RuntimeGroup/lib/$TargetFramework" = $SourceBuiltAssemblyDirectories + @($PackageRuntimePath, $AppHostOutputPath)
@@ -490,7 +492,7 @@ try {
     -PackageRoot $SdkStagePath `
     -PowerShellVersion $PowerShellVersion `
     -PackageVersion $SdkPackageVersion `
-    -PackageId $PackageId `
+    -PackageId $SlimPackageId `
     -VendorName $VendorName `
     -SourceBuiltAssemblyNames $SourceBuiltAssemblyNames `
     -SourceBuiltAssemblyDirectoriesByPackagePath $SourceBuiltAssemblyDirectoriesByPackagePath `
@@ -580,7 +582,7 @@ try {
 
   $BuildTransitivePath = Join-Path $SdkStagePath 'buildTransitive'
   New-Item $BuildTransitivePath -ItemType Directory -Force | Out-Null
-  Copy-Item (Join-Path $RepositoryRoot 'eng\Microsoft.PowerShell.SDK.targets') (Join-Path $BuildTransitivePath "$PackageId.targets") -Force
+  Copy-Item (Join-Path $RepositoryRoot 'eng\Microsoft.PowerShell.SDK.targets') (Join-Path $BuildTransitivePath "$SlimPackageId.targets") -Force
 
   Push-Location $SdkStagePath
   try {
@@ -589,12 +591,29 @@ try {
     Pop-Location
   }
 
-  $Package = Get-ChildItem -LiteralPath $PackageOutputPath -Filter "$PackageId.$NormalizedSdkPackageVersion*.nupkg" |
+  $FullStagePath = Join-Path $PackageStageRoot $PackageId
+  & (Join-Path $RepositoryRoot 'eng\New-PowerShellSdkFullPackage.ps1') `
+    -PackageRoot $FullStagePath `
+    -SdkProjectPath (Join-Path $PwshSourceRoot 'src\Microsoft.PowerShell.SDK\Microsoft.PowerShell.SDK.csproj') `
+    -PackageVersion $SdkPackageVersion `
+    -TargetFramework $TargetFramework `
+    -PackageId $PackageId `
+    -SlimPackageId $SlimPackageId `
+    -VendorName $VendorName
+  Push-Location $FullStagePath
+  try {
+    Invoke-Native $NuGetCommand @('pack', '-OutputDirectory', $PackageOutputPath, '-NonInteractive')
+  } finally {
+    Pop-Location
+  }
+
+  $Package = Get-ChildItem -LiteralPath $PackageOutputPath -Filter "$PackageId.$NormalizedSdkPackageVersion.nupkg" |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1
   if (-not $Package) {
     throw "Failed to create $PackageId.$SdkPackageVersion package in $PackageOutputPath"
   }
+  $SlimPackage = Get-Item -LiteralPath (Join-Path $PackageOutputPath "$SlimPackageId.$NormalizedSdkPackageVersion.nupkg")
 
   if ($Validate) {
     & (Join-Path $RepositoryRoot 'eng\Validate-PowerShellSdkPackage.ps1') `
@@ -604,13 +623,15 @@ try {
       -PackageVersion $SdkPackageVersion `
       -TargetFramework $TargetFramework `
       -RuntimeIdentifier $RuntimeIdentifier `
-      -PackageId $PackageId `
+      -PackageId $SlimPackageId `
+      -FullPackageId $PackageId `
       -PackageVendorName $VendorName `
       -SourceBuiltSdkProjectPath (Join-Path $PwshSourceRoot 'src\Microsoft.PowerShell.SDK\Microsoft.PowerShell.SDK.csproj')
   }
 
   Write-Output "Channel=$($ChannelConfig.Channel)"
   Write-Output "Package=$($Package.FullName)"
+  Write-Output "SlimPackage=$($SlimPackage.FullName)"
   Write-Output "RuntimeIdentifier=$RuntimeIdentifier"
   Write-Output "TargetFramework=$TargetFramework"
 } finally {

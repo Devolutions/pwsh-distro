@@ -102,6 +102,12 @@ foreach ($PackageWorkflow in @($SdkWorkflow, $CliWorkflow, $ReleaseWorkflow)) {
   Assert-Equal -Actual $WorkflowPackageId -Expected $Manifest.SdkPackageId -Description "SDK_PACKAGE_ID in $PackageWorkflow"
 }
 
+foreach ($PackageWorkflow in @($SdkWorkflow, $ReleaseWorkflow)) {
+  $WorkflowText = Get-RepositoryFileText $PackageWorkflow
+  $WorkflowSlimPackageId = Get-YamlScalar -Text $WorkflowText -Name 'SDK_SLIM_PACKAGE_ID' -FileName $PackageWorkflow
+  Assert-Equal -Actual $WorkflowSlimPackageId -Expected "$($Manifest.SdkPackageId).Slim" -Description "SDK_SLIM_PACKAGE_ID in $PackageWorkflow"
+}
+
 $SdkWorkflowText = Get-RepositoryFileText $SdkWorkflow
 Assert-Equal `
   -Actual (Get-YamlScalar -Text $SdkWorkflowText -Name 'SDK_VENDOR_NAME' -FileName $SdkWorkflow) `

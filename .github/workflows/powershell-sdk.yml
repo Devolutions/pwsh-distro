@@ -133,6 +133,7 @@ env:
   POWERSHELL_VENDOR_NAME: "Devolutions"
   SDK_VENDOR_NAME: "Devolutions"
   SDK_PACKAGE_ID: "Devolutions.PowerShell.SDK"
+  SDK_SLIM_PACKAGE_ID: "Devolutions.PowerShell.SDK.Slim"
   MULTI_PWSH_APPHOST_PACKAGE_ID: "Devolutions.MultiPwsh.Cli"
   MULTI_PWSH_APPHOST_PACKAGE_VERSION: "0.20.0"
   MULTI_PWSH_APPHOST_PACKAGE_SOURCE: "https://api.nuget.org/v3/index.json"
@@ -1074,7 +1075,7 @@ jobs:
             }
           }
 
-          $SdkStagePath = Join-Path $PackageStageRoot $Env:SDK_PACKAGE_ID
+          $SdkStagePath = Join-Path $PackageStageRoot $Env:SDK_SLIM_PACKAGE_ID
           $SourceBuiltAssemblyDirectories = @(Get-PowerShellSdkSourceBuiltAssemblyDirectory -SourceRoot $PWD -TargetFramework $TargetFramework)
           $SourceBuiltAssemblyNames = @(Get-PowerShellSdkSourceBuiltAssemblyName -Directory (@($PackageRuntimeRoots.Values) + $SourceBuiltAssemblyDirectories))
           if ($SourceBuiltAssemblyNames.Count -eq 0) {
@@ -1090,7 +1091,7 @@ jobs:
             -PackageRoot $SdkStagePath `
             -PowerShellVersion $Env:POWERSHELL_VERSION `
             -PackageVersion $SdkPackageVersion `
-            -PackageId $Env:SDK_PACKAGE_ID `
+            -PackageId $Env:SDK_SLIM_PACKAGE_ID `
             -VendorName $Env:SDK_VENDOR_NAME `
             -SourceBuiltAssemblyNames $SourceBuiltAssemblyNames `
             -SourceBuiltAssemblyDirectoriesByPackagePath $SourceBuiltAssemblyDirectoriesByPackagePath `
@@ -1187,9 +1188,20 @@ jobs:
 
           $BuildTransitivePath = Join-Path $SdkStagePath "buildTransitive"
           New-Item $BuildTransitivePath -ItemType Directory -Force | Out-Null
-          Copy-Item "../eng/Microsoft.PowerShell.SDK.targets" (Join-Path $BuildTransitivePath "$Env:SDK_PACKAGE_ID.targets") -Force
+          Copy-Item "../eng/Microsoft.PowerShell.SDK.targets" (Join-Path $BuildTransitivePath "$Env:SDK_SLIM_PACKAGE_ID.targets") -Force
 
           Pack-VendoredPackage $SdkStagePath $PackageOutputPath
+
+          $FullStagePath = Join-Path $PackageStageRoot $Env:SDK_PACKAGE_ID
+          ../eng/New-PowerShellSdkFullPackage.ps1 `
+            -PackageRoot $FullStagePath `
+            -SdkProjectPath './src/Microsoft.PowerShell.SDK/Microsoft.PowerShell.SDK.csproj' `
+            -PackageVersion $SdkPackageVersion `
+            -TargetFramework $TargetFramework `
+            -PackageId $Env:SDK_PACKAGE_ID `
+            -SlimPackageId $Env:SDK_SLIM_PACKAGE_ID `
+            -VendorName $Env:SDK_VENDOR_NAME
+          Pack-VendoredPackage $FullStagePath $PackageOutputPath
 
       - name: Upload PowerShell package
         uses: actions/upload-artifact@v7.0.1
@@ -1309,16 +1321,28 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
 
-          $NugetPackages = @(Get-ChildItem -Path ./unsigned-package -Filter *.nupkg -File | Sort-Object Name)
-          if ($NugetPackages.Count -ne 1) {
-            throw "Expected exactly one SDK .nupkg in ./unsigned-package, found $($NugetPackages.Count)."
+          $UnsignedPackages = @(Get-ChildItem -Path ./unsigned-package -Filter *.nupkg -File | Sort-Object Name)
+          $Version = [version]::Parse('${{ needs.preflight.outputs.sdk-package-version }}')
+          $NormalizedVersion = if ($Version.Revision -eq 0) {
+            "$($Version.Major).$($Version.Minor).$($Version.Build)"
+          } else {
+            $Version.ToString()
+          }
+          $FullPackageName = "$($Env:SDK_PACKAGE_ID).$NormalizedVersion.nupkg"
+          $SlimPackageName = "$($Env:SDK_SLIM_PACKAGE_ID).$NormalizedVersion.nupkg"
+          $ExpectedPackageNames = @($FullPackageName, $SlimPackageName)
+          if ($UnsignedPackages.Count -ne $ExpectedPackageNames.Count -or @($ExpectedPackageNames | Where-Object { $_ -notin $UnsignedPackages.Name }).Count -gt 0) {
+            throw "Expected SDK packages $($ExpectedPackageNames -join ', ') in ./unsigned-package; found $($UnsignedPackages.Name -join ', ')."
           }
 
           $SignedPackageDirectory = Join-Path $PWD "signed-package"
           Remove-Item -LiteralPath $SignedPackageDirectory -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $SignedPackageDirectory | Out-Null
 
-          $NugetPackage = $NugetPackages[0]
+          # The standard SDK is a dependency-only wrapper; all signable payload lives in Slim.
+          Copy-Item -LiteralPath (Join-Path './unsigned-package' $FullPackageName) -Destination (Join-Path $SignedPackageDirectory $FullPackageName) -Force
+
+          $NugetPackage = Get-Item -LiteralPath (Join-Path './unsigned-package' $SlimPackageName)
           $SignedPackagePath = Join-Path $SignedPackageDirectory $NugetPackage.Name
 
           if (-not [System.Boolean]::Parse($Env:SHOULD_SIGN)) {
@@ -1512,7 +1536,8 @@ jobs:
             PackageVersion = $SdkPackageVersion
             TargetFramework = $TargetFramework
             RuntimeIdentifier = '${{matrix.rid}}'
-            PackageId = $Env:SDK_PACKAGE_ID
+            PackageId = $Env:SDK_SLIM_PACKAGE_ID
+            FullPackageId = $Env:SDK_PACKAGE_ID
             PackageVendorName = $Env:SDK_VENDOR_NAME
             SourceBuiltSdkProjectPath = (Join-Path $PWD "$SubmodulePath/src/Microsoft.PowerShell.SDK/Microsoft.PowerShell.SDK.csproj")
           }

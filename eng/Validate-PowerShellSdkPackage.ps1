@@ -13,7 +13,9 @@ param(
 
   [string] $RuntimeIdentifier,
 
-  [string] $PackageId = 'Devolutions.PowerShell.SDK',
+  [string] $PackageId = 'Devolutions.PowerShell.SDK.Slim',
+
+  [string] $FullPackageId = 'Devolutions.PowerShell.SDK',
 
   [string] $PackageVendorName = 'Devolutions',
 
@@ -1797,6 +1799,138 @@ if (ps.HadErrors)
   Write-Host 'PASS Invoke-OptionalSdkDependencyProbe: selected packages restore, build, and remain available to PowerShell.'
 }
 
+function Invoke-FullSdkDependencyProbe {
+  param(
+    [Parameter(Mandatory)]
+    [string] $ValidationRoot,
+
+    [Parameter(Mandatory)]
+    [string] $FullPackageId,
+
+    [Parameter(Mandatory)]
+    [string] $SlimPackageId,
+
+    [Parameter(Mandatory)]
+    [string] $PackageVersion,
+
+    [Parameter(Mandatory)]
+    [string] $TargetFramework,
+
+    [Parameter(Mandatory)]
+    [string] $RuntimeIdentifier,
+
+    [Parameter(Mandatory)]
+    [string] $NuGetConfigPath,
+
+    [Parameter(Mandatory)]
+    [string] $ExpectedPowerShellVersion,
+
+    [switch] $SkipRuntimeExecution
+  )
+
+  $ProbeDirectory = Join-Path $ValidationRoot 'full-dependencies'
+  New-Item -ItemType Directory -Path $ProbeDirectory | Out-Null
+  Copy-Item -LiteralPath $NuGetConfigPath -Destination (Join-Path $ProbeDirectory 'nuget.config')
+  Invoke-DotNet @('new', 'console', '--framework', $TargetFramework, '--output', $ProbeDirectory, '--no-restore')
+  $ProjectPath = Join-Path $ProbeDirectory 'full-dependencies.csproj'
+  Invoke-DotNet @('add', $ProjectPath, 'package', $FullPackageId, '--version', $PackageVersion, '--no-restore')
+
+  $Program = @'
+using System;
+using System.Management.Automation;
+
+using PowerShell ps = PowerShell.Create();
+ps.AddScript(@"
+$ErrorActionPreference = 'Stop'
+$null = [System.ComponentModel.Composition.Hosting.CompositionContainer]
+$null = [System.ComponentModel.Composition.Registration.RegistrationBuilder]
+$null = [System.Data.Odbc.OdbcConnection]
+$null = [System.Data.OleDb.OleDbConnection]
+$null = [System.Data.SqlClient.SqlConnection]
+$null = [System.DirectoryServices.AccountManagement.PrincipalContext]
+$null = [System.DirectoryServices.Protocols.LdapConnection]
+$null = [System.IO.Ports.SerialPort]
+$null = [System.Net.Http.WinHttpHandler]
+$null = [System.Reflection.Context.CustomReflectionContext]
+$null = [System.Runtime.Caching.MemoryCache]
+$null = [System.Security.Cryptography.Xml.SignedXml]
+$null = [System.ServiceModel.BasicHttpBinding]
+$null = [System.ServiceModel.NetTcpBinding]
+$null = [System.ServiceModel.Syndication.SyndicationFeed]
+$null = [System.Speech.Synthesis.SpeechSynthesizer]
+$null = [System.Web.Services.Description.ServiceDescription]
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$name = 'Microsoft.PowerShell.Management'
+$manifest = [IO.Path]::Combine($env:PSModulePath, $name, $name + '.psd1')
+if (-not [IO.File]::Exists($manifest)) { throw ('Missing SDK module manifest: ' + $manifest) }
+Import-Module $manifest -Force
+[void](Microsoft.PowerShell.Management\Get-Process -Id $PID)
+$PSVersionTable.PSVersion.ToString()
+");
+foreach (PSObject result in ps.Invoke())
+{
+    Console.WriteLine(result);
+}
+if (ps.HadErrors)
+{
+    foreach (ErrorRecord error in ps.Streams.Error)
+    {
+        Console.Error.WriteLine(error);
+    }
+    Environment.Exit(1);
+}
+'@
+  Set-Content -LiteralPath (Join-Path $ProbeDirectory 'Program.cs') -Value $Program -Encoding utf8
+  Invoke-DotNet @('restore', $ProjectPath, '-r', $RuntimeIdentifier, '--configfile', (Join-Path $ProbeDirectory 'nuget.config'), '--verbosity', 'minimal')
+  $Assets = Get-Content -LiteralPath (Join-Path $ProbeDirectory 'obj/project.assets.json') -Raw | ConvertFrom-Json
+  $RestoredPackageIds = @($Assets.libraries.PSObject.Properties.Name | ForEach-Object { ($_ -split '/', 2)[0] })
+  foreach ($DependencyId in @($FullPackageId, $SlimPackageId, 'Microsoft.Windows.Compatibility') + $OptionalPowerShellSdkDependencyIds) {
+    if ($RestoredPackageIds -notcontains $DependencyId) {
+      throw "Full SDK restore is missing dependency '$DependencyId'."
+    }
+  }
+  if ($RestoredPackageIds -contains 'Microsoft.PowerShell.SDK') {
+    throw 'Full SDK restore imported Microsoft.PowerShell.SDK instead of the vendored payload.'
+  }
+
+  $ExecutableName = if ($RuntimeIdentifier -like 'win-*') { 'pwsh.exe' } else { 'pwsh' }
+  $PortableOutput = Join-Path $ProbeDirectory "bin/Debug/$TargetFramework"
+  $DefaultPublish = Join-Path $ProbeDirectory 'publish-default'
+  Invoke-DotNet @('build', $ProjectPath, '--no-restore', '--nologo', '--verbosity', 'minimal')
+  Invoke-DotNet @('publish', $ProjectPath, '--no-restore', '-r', $RuntimeIdentifier, '--self-contained', 'false', '-c', 'Debug', '-o', $DefaultPublish)
+  foreach ($Directory in @($PortableOutput, $DefaultPublish)) {
+    Assert-NoRootRuntimeNativeAppHostOutput -Directory $Directory -ExecutableName $ExecutableName -Description 'Default full SDK consumer'
+    if (-not $SkipRuntimeExecution) {
+      Invoke-DotNet @((Join-Path $Directory 'full-dependencies.dll'))
+    }
+  }
+  Invoke-DotNet @('build', $ProjectPath, '--no-restore', '-r', $RuntimeIdentifier, '-p:PowerShellSDKAppHostLayout=Root', '--nologo', '--verbosity', 'minimal')
+  $OutputDirectory = Join-Path $ProbeDirectory "bin/Debug/$TargetFramework/$RuntimeIdentifier"
+  $PublishDirectory = Join-Path $ProbeDirectory 'publish'
+  Invoke-DotNet @('publish', $ProjectPath, '--no-restore', '-r', $RuntimeIdentifier, '-p:PowerShellSDKAppHostLayout=Root', '--nologo', '--verbosity', 'minimal', '-c', 'Debug', '--self-contained', 'false', '-o', $PublishDirectory)
+  foreach ($Directory in @($OutputDirectory, $PublishDirectory)) {
+    Assert-AppHostOutput -Directory $Directory -ExecutableName $ExecutableName -Description 'Full SDK consumer'
+    foreach ($AssemblyName in $OptionalPowerShellSdkDependencyIds + @('System.ServiceModel', 'System.ServiceModel.Duplex', 'System.ServiceModel.Security', 'System.Web.Services.Description')) {
+      if (-not (Test-Path -LiteralPath (Join-Path $Directory "$AssemblyName.dll") -PathType Leaf)) {
+        throw "Full SDK consumer is missing compatibility assembly '$AssemblyName.dll' in '$Directory'."
+      }
+    }
+  }
+  if (-not $SkipRuntimeExecution) {
+    $Output = & dotnet (Join-Path $PublishDirectory 'full-dependencies.dll')
+    if ($LASTEXITCODE -ne 0) {
+      throw "Full SDK type-catalog probe failed with exit code $LASTEXITCODE."
+    }
+    if ([string] ($Output | Select-Object -Last 1) -ne $ExpectedPowerShellVersion) {
+      throw 'Full SDK type-catalog probe reported an unexpected PowerShell version.'
+    }
+    $PwshPath = Join-Path $PublishDirectory $ExecutableName
+    [void] (Invoke-PwshVersionCheck -PwshPath $PwshPath -ExpectedVersion $ExpectedPowerShellVersion)
+    Invoke-PwshModuleProbe -PwshPath $PwshPath -ModuleRoot (Join-Path $PublishDirectory 'Modules')
+  }
+  Write-Host 'PASS Invoke-FullSdkDependencyProbe: validated the default in-process layout and the opt-in Root apphost with the full SDK.'
+}
+
 if (-not $RuntimeIdentifier) {
   $RuntimeIdentifier = Get-DefaultRuntimeIdentifier
 }
@@ -1813,6 +1947,75 @@ $Package = Get-ChildItem -LiteralPath $PackageDirectoryPath -Filter "$PackageId.
 if (-not $Package) {
   throw "Unable to find $PackageId.$PackageVersion nupkg in $PackageDirectoryPath"
 }
+
+function Assert-SdkFullPackage {
+  param(
+    [Parameter(Mandatory)]
+    [string] $FullPackageId
+  )
+
+  $FullPackage = Get-ChildItem -LiteralPath $PackageDirectoryPath -Filter "$FullPackageId.$NormalizedPackageVersion.nupkg" -File | Select-Object -First 1
+  if (-not $FullPackage) {
+    throw "Unable to find $FullPackageId.$PackageVersion nupkg in $PackageDirectoryPath"
+  }
+
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $Archive = [System.IO.Compression.ZipFile]::OpenRead($FullPackage.FullName)
+  try {
+    $NuspecEntry = @($Archive.Entries | Where-Object { $_.FullName -eq "$FullPackageId.nuspec" })
+    if ($NuspecEntry.Count -ne 1) {
+      throw "$($FullPackage.Name) must contain exactly one root $FullPackageId.nuspec."
+    }
+    $Reader = [System.IO.StreamReader]::new($NuspecEntry[0].Open())
+    try {
+      [xml] $Nuspec = $Reader.ReadToEnd()
+    } finally {
+      $Reader.Dispose()
+    }
+    $PayloadEntries = @($Archive.Entries | Where-Object { $_.FullName -match '\.(dll|exe)$' })
+    if ($PayloadEntries.Count -gt 0) {
+      throw "$($FullPackage.Name) must be dependency-only but contains: $($PayloadEntries.FullName -join ', ')"
+    }
+  } finally {
+    $Archive.Dispose()
+  }
+
+  $Namespace = [System.Xml.XmlNamespaceManager]::new($Nuspec.NameTable)
+  $Namespace.AddNamespace('n', $Nuspec.DocumentElement.NamespaceURI)
+  if ((Get-NuspecMetadataValue -Nuspec $Nuspec -NamespaceManager $Namespace -Name 'id') -ne $FullPackageId -or
+      (Get-NuspecMetadataValue -Nuspec $Nuspec -NamespaceManager $Namespace -Name 'version') -ne $NormalizedPackageVersion) {
+    throw "$($FullPackage.Name) has an unexpected package identity or version."
+  }
+  $Groups = @($Nuspec.SelectNodes('/n:package/n:metadata/n:dependencies/n:group', $Namespace))
+  if ($Groups.Count -ne 1 -or $Groups[0].GetAttribute('targetFramework') -ne $TargetFramework) {
+    throw "$($FullPackage.Name) must contain exactly one dependency group for $TargetFramework."
+  }
+
+  $Actual = @{}
+  foreach ($Dependency in @($Groups[0].SelectNodes('n:dependency', $Namespace))) {
+    if ($Actual.ContainsKey($Dependency.GetAttribute('id'))) {
+      throw "$($FullPackage.Name) has duplicate dependency '$($Dependency.GetAttribute('id'))'."
+    }
+    $Actual[$Dependency.GetAttribute('id')] = $Dependency.GetAttribute('version')
+  }
+  $Expected = [ordered]@{ $PackageId = "[$NormalizedPackageVersion]" }
+  $ExpectedOptional = Get-PowerShellCliDependencyVersions -SdkProjectPath $SourceBuiltSdkProjectPath
+  foreach ($Id in $ExpectedOptional.Keys) {
+    $Expected[$Id] = [string] $ExpectedOptional[$Id]
+  }
+  foreach ($Id in $Expected.Keys) {
+    if (-not $Actual.ContainsKey($Id) -or $Actual[$Id] -ne $Expected[$Id]) {
+      throw "$($FullPackage.Name) dependency '$Id' must be '$($Expected[$Id])', found '$($Actual[$Id])'."
+    }
+  }
+  if ($Actual.Count -ne $Expected.Count) {
+    throw "$($FullPackage.Name) has unexpected dependencies: $(@($Actual.Keys | Where-Object { -not $Expected.Contains($_) }) -join ', ')"
+  }
+
+  Write-Host "PASS Assert-SdkFullPackage: $($FullPackage.Name) references $PackageId and $($ExpectedOptional.Count) compatibility packages."
+}
+
+Assert-SdkFullPackage -FullPackageId $FullPackageId
 $FallbackEmbeddedPowerShellPackageIds = @(
   'Microsoft.PowerShell.SDK',
   'System.Management.Automation',
@@ -2011,6 +2214,7 @@ try {
   <packageSourceMapping>
     <packageSource key="ci-nupkg">
       <package pattern="$PackageId" />
+      <package pattern="$FullPackageId" />
     </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />
@@ -2355,6 +2559,17 @@ if (ps.HadErrors)
     -SdkProjectPath $SourceBuiltSdkProjectPath `
     -NuGetConfigPath (Join-Path $SampleDirectory 'nuget.config') `
     -OutputDirectory $OutputDirectory `
+    -ExpectedPowerShellVersion $PowerShellVersion `
+    -SkipRuntimeExecution:$SkipRuntimeExecution
+
+  Invoke-FullSdkDependencyProbe `
+    -ValidationRoot $ValidationRoot `
+    -FullPackageId $FullPackageId `
+    -SlimPackageId $PackageId `
+    -PackageVersion $PackageVersion `
+    -TargetFramework $TargetFramework `
+    -RuntimeIdentifier $RuntimeIdentifier `
+    -NuGetConfigPath (Join-Path $SampleDirectory 'nuget.config') `
     -ExpectedPowerShellVersion $PowerShellVersion `
     -SkipRuntimeExecution:$SkipRuntimeExecution
 

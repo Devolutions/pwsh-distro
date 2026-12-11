@@ -44,6 +44,7 @@ pwsh .\.agents\skills\powershell-pin-audit\scripts\Test-PowerShellPins.ps1 -Repo
 
 - `eng/powershell-channels.json` defines valid `defaultChannel`, `sdkPackageId`, vendor metadata, and per-channel `powerShellVersion`, `powerShellReleaseTag`, `powerShellUpstreamTag`, `powerShellSourceRef`, `submodulePath`, `targetFramework`, SDK package revisions, and `.NET runtime` pins.
 - `powershell-sdk.yml`, `powershell-cli.yml`, `dotnet-runtime.yml`, and `release.yml` expose matching `channel` options and defaults, and agree on `SDK_PACKAGE_ID` and manifest paths.
+- `powershell-sdk.yml` and `release.yml` agree on `SDK_SLIM_PACKAGE_ID`, derived as the manifest's SDK package ID plus `.Slim`.
 - `.gitmodules` defines `[submodule "pwsh-src-<channel>"]` with `url = ./` and `branch = downstream/vX.Y.Z` matching each channel's `powerShellSourceRef`.
 - README "Current pins" records the default channel plus each channel's upstream release, downstream source ref, submodule path, target framework, SDK workflow-default version, and `.NET runtime` ref.
 - If `pwsh-src-<channel>/PowerShell.Common.props` exists, its `<TargetFramework>` matches the channel's `targetFramework` pin (and README).

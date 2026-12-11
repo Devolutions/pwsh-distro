@@ -8,7 +8,7 @@ param(
 
   [string] $PackageVersion = $PowerShellVersion,
 
-  [string] $PackageId = 'Devolutions.PowerShell.SDK',
+  [string] $PackageId = 'Devolutions.PowerShell.SDK.Slim',
 
   [string] $VendorName = 'Devolutions',
 
