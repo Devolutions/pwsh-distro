@@ -365,9 +365,21 @@ Leave `PowerShellSDKRuntimeNativeAppHostRuntimeIdentifiers` empty to stage every
 `Devolutions.PowerShell.SDK` is **slim by default** to keep application restore graphs smaller and reduce ReadyToRun/publish overhead (note that slimming dependencies does not make PowerShell itself trimming or Native AOT compatible):
 
 - **Retained**: All core PowerShell assemblies, the full PowerShell type catalog, apphosts, built-in modules, external runtime dependencies (`Microsoft.PowerShell.Native`, `Microsoft.PowerShell.MarkdownRender`), and `System.Security.Cryptography.ProtectedData` (used for Windows DPAPI `SecureString` encryption).
-- **Omitted by default**: `Microsoft.Windows.Compatibility`; `System.ServiceModel.Http`, `NetTcp`, `NetFramingBase`, `Primitives`, and `Syndication`; `System.Data.SqlClient`, `Odbc`, and `OleDb`; `System.Speech`; `System.ComponentModel.Composition` and `Composition.Registration`; `System.Reflection.Context`; `System.DirectoryServices.AccountManagement` and `Protocols`; `System.Security.Cryptography.Xml`; `System.Net.Http.WinHttpHandler`; `System.Runtime.Caching`; and `System.IO.Ports` (plus its RID-specific native packages). *(Standalone Devolutions PowerShell CLI installers and archives re-add these compatibility packages automatically.)*
+- **Omitted by default**: `Microsoft.Windows.Compatibility`; `System.ServiceModel.Http`, `NetTcp`, `NetFramingBase`, `Primitives`, and `Syndication`; `System.Data.SqlClient`, `Odbc`, and `OleDb`; `System.Speech`; `System.ComponentModel.Composition` and `Composition.Registration`; `System.Reflection.Context`; `System.DirectoryServices.AccountManagement` and `Protocols`; `System.Security.Cryptography.Xml`; `System.Net.Http.WinHttpHandler`; `System.Runtime.Caching`; and `System.IO.Ports` (plus its RID-specific native packages). *(Standalone Devolutions PowerShell CLI installers and archives re-add these compatibility packages automatically, and the [`Devolutions.PowerShell.SDK.Full`](#full-compatibility-profile-devolutionspowershellsdkfull) package restores them for hosted applications.)*
 
 If your hosted scripts or modules require any omitted APIs (for example `System.Web.Services.Description` or WCF client packages), add an explicit `<PackageReference>` to your project—PowerShell's type catalog still resolves them automatically. When opting into `System.ServiceModel.Http`, also reference a patched `System.Security.Cryptography.Xml` explicitly and review NuGet security advisories, since WCF's transitive minimum can resolve an older version.
+
+### Full compatibility profile (`Devolutions.PowerShell.SDK.Full`)
+
+Hosts that load arbitrary third-party modules (for example Active Directory, Microsoft Graph, or database modules that expect `System.DirectoryServices.*`, `System.Data.SqlClient`, `System.ServiceModel.*`, `System.Speech`, or `System.IO.Ports`) can reference [`Devolutions.PowerShell.SDK.Full`](https://www.nuget.org/packages/Devolutions.PowerShell.SDK.Full) instead of `Devolutions.PowerShell.SDK`. It is a dependency-only package published with every SDK release at the same version. It pins `Devolutions.PowerShell.SDK` to exactly that version and adds every optional compatibility package omitted by the slim profile at the versions pinned by the PowerShell source (`Microsoft.Windows.Compatibility` itself is not referenced), so the restore graph matches the Standalone CLI archives:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Devolutions.PowerShell.SDK.Full" Version="7.6.10" />
+</ItemGroup>
+```
+
+Applications that only need a thin PowerShell host keep referencing `Devolutions.PowerShell.SDK` directly; both packages share the same version, apphost, and MSBuild properties.
 
 ---
 

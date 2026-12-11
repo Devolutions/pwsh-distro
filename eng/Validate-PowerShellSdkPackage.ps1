@@ -15,6 +15,7 @@ param(
 
   [string] $PackageId = 'Devolutions.PowerShell.SDK',
 
+  [string] $FullPackageId = "$PackageId.Full",
   [string] $PackageVendorName = 'Devolutions',
 
   [string] $Channel,
@@ -1813,6 +1814,68 @@ $Package = Get-ChildItem -LiteralPath $PackageDirectoryPath -Filter "$PackageId.
 if (-not $Package) {
   throw "Unable to find $PackageId.$PackageVersion nupkg in $PackageDirectoryPath"
 }
+
+function Assert-SdkFullPackage {
+  param(
+    [Parameter(Mandatory)]
+    [string] $FullPackageId
+  )
+
+  $FullPackage = Get-ChildItem -LiteralPath $PackageDirectoryPath -Filter "$FullPackageId.$NormalizedPackageVersion.nupkg" -File | Select-Object -First 1
+  if (-not $FullPackage) {
+    throw "Unable to find $FullPackageId.$PackageVersion nupkg in $PackageDirectoryPath"
+  }
+
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $Archive = [System.IO.Compression.ZipFile]::OpenRead($FullPackage.FullName)
+  try {
+    $NuspecEntry = @($Archive.Entries | Where-Object { $_.FullName -eq "$FullPackageId.nuspec" })
+    if ($NuspecEntry.Count -ne 1) {
+      throw "$($FullPackage.Name) must contain exactly one root $FullPackageId.nuspec."
+    }
+    $Reader = [System.IO.StreamReader]::new($NuspecEntry[0].Open())
+    try {
+      [xml] $Nuspec = $Reader.ReadToEnd()
+    } finally {
+      $Reader.Dispose()
+    }
+    $PayloadEntries = @($Archive.Entries | Where-Object { $_.FullName -match '\.(dll|exe)$' })
+    if ($PayloadEntries.Count -gt 0) {
+      throw "$($FullPackage.Name) must be dependency-only but contains: $($PayloadEntries.FullName -join ', ')"
+    }
+  } finally {
+    $Archive.Dispose()
+  }
+
+  $Namespace = [System.Xml.XmlNamespaceManager]::new($Nuspec.NameTable)
+  $Namespace.AddNamespace('n', $Nuspec.DocumentElement.NamespaceURI)
+  $Groups = @($Nuspec.SelectNodes('/n:package/n:metadata/n:dependencies/n:group', $Namespace))
+  if ($Groups.Count -ne 1 -or $Groups[0].GetAttribute('targetFramework') -ne $TargetFramework) {
+    throw "$($FullPackage.Name) must contain exactly one dependency group for $TargetFramework."
+  }
+
+  $Actual = @{}
+  foreach ($Dependency in @($Groups[0].SelectNodes('n:dependency', $Namespace))) {
+    $Actual[$Dependency.GetAttribute('id')] = $Dependency.GetAttribute('version')
+  }
+  $Expected = [ordered]@{ $PackageId = "[$NormalizedPackageVersion]" }
+  $ExpectedOptional = Get-PowerShellSdkFullPackageDependencyVersions -SdkProjectPath $SourceBuiltSdkProjectPath
+  foreach ($Id in $ExpectedOptional.Keys) {
+    $Expected[$Id] = [string] $ExpectedOptional[$Id]
+  }
+  foreach ($Id in $Expected.Keys) {
+    if (-not $Actual.ContainsKey($Id) -or $Actual[$Id] -ne $Expected[$Id]) {
+      throw "$($FullPackage.Name) dependency '$Id' must be '$($Expected[$Id])', found '$($Actual[$Id])'."
+    }
+  }
+  if ($Actual.Count -ne $Expected.Count) {
+    throw "$($FullPackage.Name) has unexpected dependencies: $(@($Actual.Keys | Where-Object { -not $Expected.Contains($_) }) -join ', ')"
+  }
+
+  Write-Host "PASS Assert-SdkFullPackage: $($FullPackage.Name) references $PackageId and $($ExpectedOptional.Count) compatibility packages."
+}
+
+Assert-SdkFullPackage -FullPackageId $FullPackageId
 $FallbackEmbeddedPowerShellPackageIds = @(
   'Microsoft.PowerShell.SDK',
   'System.Management.Automation',

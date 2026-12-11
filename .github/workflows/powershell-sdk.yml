@@ -133,6 +133,7 @@ env:
   POWERSHELL_VENDOR_NAME: "Devolutions"
   SDK_VENDOR_NAME: "Devolutions"
   SDK_PACKAGE_ID: "Devolutions.PowerShell.SDK"
+  SDK_FULL_PACKAGE_ID: "Devolutions.PowerShell.SDK.Full"
   MULTI_PWSH_APPHOST_PACKAGE_ID: "Devolutions.MultiPwsh.Cli"
   MULTI_PWSH_APPHOST_PACKAGE_VERSION: "0.20.0"
   MULTI_PWSH_APPHOST_PACKAGE_SOURCE: "https://api.nuget.org/v3/index.json"
@@ -1191,6 +1192,17 @@ jobs:
 
           Pack-VendoredPackage $SdkStagePath $PackageOutputPath
 
+          $FullStagePath = Join-Path $PackageStageRoot $Env:SDK_FULL_PACKAGE_ID
+          ../eng/New-PowerShellSdkFullPackage.ps1 `
+            -PackageRoot $FullStagePath `
+            -SdkProjectPath './src/Microsoft.PowerShell.SDK/Microsoft.PowerShell.SDK.csproj' `
+            -PackageVersion $SdkPackageVersion `
+            -TargetFramework $TargetFramework `
+            -PackageId $Env:SDK_FULL_PACKAGE_ID `
+            -SdkPackageId $Env:SDK_PACKAGE_ID `
+            -VendorName $Env:SDK_VENDOR_NAME
+          Pack-VendoredPackage $FullStagePath $PackageOutputPath
+
       - name: Upload PowerShell package
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -1309,7 +1321,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
 
-          $NugetPackages = @(Get-ChildItem -Path ./unsigned-package -Filter *.nupkg -File | Sort-Object Name)
+          $UnsignedPackages = @(Get-ChildItem -Path ./unsigned-package -Filter *.nupkg -File | Sort-Object Name)
+          $NugetPackages = @($UnsignedPackages | Where-Object { $_.Name -match "^$([regex]::Escape($Env:SDK_PACKAGE_ID))\.\d" })
           if ($NugetPackages.Count -ne 1) {
             throw "Expected exactly one SDK .nupkg in ./unsigned-package, found $($NugetPackages.Count)."
           }
@@ -1317,6 +1330,11 @@ jobs:
           $SignedPackageDirectory = Join-Path $PWD "signed-package"
           Remove-Item -LiteralPath $SignedPackageDirectory -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $SignedPackageDirectory | Out-Null
+
+          # Dependency-only packages (such as the Full profile) carry no signable payload.
+          foreach ($PassThroughPackage in @($UnsignedPackages | Where-Object { $_.FullName -notin $NugetPackages.FullName })) {
+            Copy-Item -LiteralPath $PassThroughPackage.FullName -Destination (Join-Path $SignedPackageDirectory $PassThroughPackage.Name) -Force
+          }
 
           $NugetPackage = $NugetPackages[0]
           $SignedPackagePath = Join-Path $SignedPackageDirectory $NugetPackage.Name

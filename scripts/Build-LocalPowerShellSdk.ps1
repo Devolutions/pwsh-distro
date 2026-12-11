@@ -589,6 +589,23 @@ try {
     Pop-Location
   }
 
+  $FullPackageId = "$PackageId.Full"
+  $FullStagePath = Join-Path $PackageStageRoot $FullPackageId
+  & (Join-Path $RepositoryRoot 'eng\New-PowerShellSdkFullPackage.ps1') `
+    -PackageRoot $FullStagePath `
+    -SdkProjectPath (Join-Path $PwshSourceRoot 'src\Microsoft.PowerShell.SDK\Microsoft.PowerShell.SDK.csproj') `
+    -PackageVersion $SdkPackageVersion `
+    -TargetFramework $TargetFramework `
+    -PackageId $FullPackageId `
+    -SdkPackageId $PackageId `
+    -VendorName $VendorName
+  Push-Location $FullStagePath
+  try {
+    Invoke-Native $NuGetCommand @('pack', '-OutputDirectory', $PackageOutputPath, '-NonInteractive')
+  } finally {
+    Pop-Location
+  }
+
   $Package = Get-ChildItem -LiteralPath $PackageOutputPath -Filter "$PackageId.$NormalizedSdkPackageVersion*.nupkg" |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1

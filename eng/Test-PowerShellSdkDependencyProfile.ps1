@@ -277,6 +277,32 @@ $OptionalNuspecEntries
   }
   Write-Host 'PASS CliDependencies_RestoreOmittedPackagesAtSourceVersions'
 
+  $FullStage = Join-Path $WorkRoot 'full-package'
+  & (Join-Path $PSScriptRoot 'New-PowerShellSdkFullPackage.ps1') `
+    -PackageRoot $FullStage `
+    -SdkProjectPath $SourceProject `
+    -PackageVersion '7.6.10.0' `
+    -TargetFramework 'net10.0' | Out-Null
+  [xml] $FullNuspec = Get-Content -LiteralPath (Join-Path $FullStage 'Devolutions.PowerShell.SDK.Full.nuspec') -Raw
+  $FullDependencies = Get-FixtureDependencyMap -Nuspec $FullNuspec -TargetFramework 'net10.0'
+  if ($FullDependencies['Devolutions.PowerShell.SDK'] -ne '[7.6.10]' -or
+      $FullDependencies.ContainsKey('Microsoft.Windows.Compatibility') -or
+      $FullDependencies.ContainsKey('System.Security.Cryptography.ProtectedData') -or
+      $FullDependencies['System.Data.SqlClient'] -ne '4.9.1' -or
+      $FullDependencies['System.ServiceModel.Http'] -ne '10.0.652802' -or
+      $FullDependencies.Count -ne ($OptionalIds.Count + 1)) {
+    throw 'FullPackage_ReferencesSdkAndOptionalDependencies failed.'
+  }
+  foreach ($Id in $OptionalIds | Where-Object { $_ -notmatch '^runtime\.' }) {
+    if (-not $FullDependencies.ContainsKey($Id)) {
+      throw "FullPackage_ReferencesSdkAndOptionalDependencies failed: '$Id' is missing."
+    }
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $FullStage 'lib/net10.0/_._') -PathType Leaf)) {
+    throw 'FullPackage_ReferencesSdkAndOptionalDependencies failed: lib placeholder is missing.'
+  }
+  Write-Host 'PASS FullPackage_ReferencesSdkAndOptionalDependencies'
+
   $InvalidProject = Join-Path $WorkRoot 'invalid.csproj'
   Set-Content -LiteralPath $InvalidProject -Value '<Project><ItemGroup><PackageReference Include="System.Data.SqlClient" Version="4.9.1" /></ItemGroup></Project>' -Encoding utf8
   Assert-FixtureThrows -Action { Get-PowerShellCliDependencyVersions -SdkProjectPath $InvalidProject } -ExpectedMessage '*does not reference Microsoft.Windows.Compatibility*'
