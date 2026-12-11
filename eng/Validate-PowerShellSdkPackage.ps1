@@ -1833,11 +1833,6 @@ function Invoke-FullSdkDependencyProbe {
   Copy-Item -LiteralPath $NuGetConfigPath -Destination (Join-Path $ProbeDirectory 'nuget.config')
   Invoke-DotNet @('new', 'console', '--framework', $TargetFramework, '--output', $ProbeDirectory, '--no-restore')
   $ProjectPath = Join-Path $ProbeDirectory 'full-dependencies.csproj'
-  [xml] $Project = Get-Content -LiteralPath $ProjectPath
-  $PropertyGroup = @($Project.Project.PropertyGroup)[0]
-  Add-ProjectProperty -Project $Project -PropertyGroup $PropertyGroup -Name 'RuntimeIdentifier' -Value $RuntimeIdentifier
-  Add-ProjectProperty -Project $Project -PropertyGroup $PropertyGroup -Name 'PowerShellSDKAppHostLayout' -Value 'Root'
-  $Project.Save($ProjectPath)
   Invoke-DotNet @('add', $ProjectPath, 'package', $FullPackageId, '--version', $PackageVersion, '--no-restore')
 
   $Program = @'
@@ -1864,6 +1859,12 @@ $null = [System.ServiceModel.NetTcpBinding]
 $null = [System.ServiceModel.Syndication.SyndicationFeed]
 $null = [System.Speech.Synthesis.SpeechSynthesizer]
 $null = [System.Web.Services.Description.ServiceDescription]
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$name = 'Microsoft.PowerShell.Management'
+$manifest = [IO.Path]::Combine($env:PSModulePath, $name, $name + '.psd1')
+if (-not [IO.File]::Exists($manifest)) { throw ('Missing SDK module manifest: ' + $manifest) }
+Import-Module $manifest -Force
+[void](Microsoft.PowerShell.Management\Get-Process -Id $PID)
 $PSVersionTable.PSVersion.ToString()
 ");
 foreach (PSObject result in ps.Invoke())
@@ -1880,7 +1881,7 @@ if (ps.HadErrors)
 }
 '@
   Set-Content -LiteralPath (Join-Path $ProbeDirectory 'Program.cs') -Value $Program -Encoding utf8
-  Invoke-DotNet @('restore', $ProjectPath, '--configfile', (Join-Path $ProbeDirectory 'nuget.config'), '--verbosity', 'minimal')
+  Invoke-DotNet @('restore', $ProjectPath, '-r', $RuntimeIdentifier, '--configfile', (Join-Path $ProbeDirectory 'nuget.config'), '--verbosity', 'minimal')
   $Assets = Get-Content -LiteralPath (Join-Path $ProbeDirectory 'obj/project.assets.json') -Raw | ConvertFrom-Json
   $RestoredPackageIds = @($Assets.libraries.PSObject.Properties.Name | ForEach-Object { ($_ -split '/', 2)[0] })
   foreach ($DependencyId in @($FullPackageId, $SlimPackageId, 'Microsoft.Windows.Compatibility') + $OptionalPowerShellSdkDependencyIds) {
@@ -1892,11 +1893,21 @@ if (ps.HadErrors)
     throw 'Full SDK restore imported Microsoft.PowerShell.SDK instead of the vendored payload.'
   }
 
+  $ExecutableName = if ($RuntimeIdentifier -like 'win-*') { 'pwsh.exe' } else { 'pwsh' }
+  $PortableOutput = Join-Path $ProbeDirectory "bin/Debug/$TargetFramework"
+  $DefaultPublish = Join-Path $ProbeDirectory 'publish-default'
   Invoke-DotNet @('build', $ProjectPath, '--no-restore', '--nologo', '--verbosity', 'minimal')
+  Invoke-DotNet @('publish', $ProjectPath, '--no-restore', '-r', $RuntimeIdentifier, '--self-contained', 'false', '-c', 'Debug', '-o', $DefaultPublish)
+  foreach ($Directory in @($PortableOutput, $DefaultPublish)) {
+    Assert-NoRootRuntimeNativeAppHostOutput -Directory $Directory -ExecutableName $ExecutableName -Description 'Default full SDK consumer'
+    if (-not $SkipRuntimeExecution) {
+      Invoke-DotNet @((Join-Path $Directory 'full-dependencies.dll'))
+    }
+  }
+  Invoke-DotNet @('build', $ProjectPath, '--no-restore', '-r', $RuntimeIdentifier, '-p:PowerShellSDKAppHostLayout=Root', '--nologo', '--verbosity', 'minimal')
   $OutputDirectory = Join-Path $ProbeDirectory "bin/Debug/$TargetFramework/$RuntimeIdentifier"
   $PublishDirectory = Join-Path $ProbeDirectory 'publish'
-  Invoke-DotNet @('publish', $ProjectPath, '--no-restore', '--nologo', '--verbosity', 'minimal', '-c', 'Debug', '--self-contained', 'false', '-o', $PublishDirectory)
-  $ExecutableName = if ($RuntimeIdentifier -like 'win-*') { 'pwsh.exe' } else { 'pwsh' }
+  Invoke-DotNet @('publish', $ProjectPath, '--no-restore', '-r', $RuntimeIdentifier, '-p:PowerShellSDKAppHostLayout=Root', '--nologo', '--verbosity', 'minimal', '-c', 'Debug', '--self-contained', 'false', '-o', $PublishDirectory)
   foreach ($Directory in @($OutputDirectory, $PublishDirectory)) {
     Assert-AppHostOutput -Directory $Directory -ExecutableName $ExecutableName -Description 'Full SDK consumer'
     foreach ($AssemblyName in $OptionalPowerShellSdkDependencyIds + @('System.ServiceModel', 'System.ServiceModel.Duplex', 'System.ServiceModel.Security', 'System.Web.Services.Description')) {
@@ -1917,7 +1928,7 @@ if (ps.HadErrors)
     [void] (Invoke-PwshVersionCheck -PwshPath $PwshPath -ExpectedVersion $ExpectedPowerShellVersion)
     Invoke-PwshModuleProbe -PwshPath $PwshPath -ModuleRoot (Join-Path $PublishDirectory 'Modules')
   }
-  Write-Host 'PASS Invoke-FullSdkDependencyProbe: full SDK restored Slim transitively with compatibility assemblies and apphost payloads in build and publish output.'
+  Write-Host 'PASS Invoke-FullSdkDependencyProbe: validated the default in-process layout and the opt-in Root apphost with the full SDK.'
 }
 
 if (-not $RuntimeIdentifier) {

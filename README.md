@@ -369,6 +369,8 @@ Leave `PowerShellSDKRuntimeNativeAppHostRuntimeIdentifiers` empty to stage every
 
 Both packages are built and published together at the same version. All PowerShell assemblies, apphosts, built-in modules, and MSBuild targets live in **Slim**, and flow transitively through the standard SDK. Apphost layout and other `PowerShellSDK*` properties work with either package.
 
+In-process hosts do not need to enable an apphost to load built-in modules. With the default `PowerShellSDKAppHostLayout=None`, both profiles place the modules under `$PSHOME/Modules` for portable builds and RID-specific publishes.
+
 **Migration:** These profiles apply to releases built with this package split; already-published slim-only SDK releases are unchanged. Choose a release that publishes both IDs. PSU can keep referencing `Devolutions.PowerShell.SDK`; RDM and other consumers that need the reduced graph must switch to `Devolutions.PowerShell.SDK.Slim` when upgrading. Do not retain a direct reference to the standard SDK if the goal is to remain slim.
 
 Consumers that use a generated NuGet package-path property or hardcoded package-cache paths must locate payload files in `Devolutions.PowerShell.SDK.Slim`, not the standard SDK wrapper.
