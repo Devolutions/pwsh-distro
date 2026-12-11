@@ -359,6 +359,7 @@ jobs:
             abi=glibc
             image="$MULTI_PWSH_GLIBC_BUILD_IMAGE"
           fi
+          sh eng/Invoke-DockerPull.sh "$image"
           docker run --rm \
             -v "$PWD/multi-pwsh-source:/src" \
             -v "$PWD/eng:/eng:ro" \
@@ -389,6 +390,7 @@ jobs:
             abi=glibc
             image="$MULTI_PWSH_GLIBC_BUILD_IMAGE"
           fi
+          sh eng/Invoke-DockerPull.sh "$image"
           docker run --rm \
             -v "$PWD/powershell-native-source:/native" \
             -v "$PWD/eng:/eng:ro" \
@@ -610,6 +612,10 @@ jobs:
         with:
           name: PowerShell-${{ needs.preflight.outputs.sdk-package-version }}-linux-musl-${{ matrix.arch }}
           path: archives
+
+      - name: Pull alpine:${{ matrix.alpine }}
+        shell: bash
+        run: sh eng/Invoke-DockerPull.sh "alpine:${{ matrix.alpine }}"
 
       - name: Run Alpine archive
         shell: bash
