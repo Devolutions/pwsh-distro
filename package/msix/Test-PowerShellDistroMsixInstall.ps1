@@ -49,6 +49,7 @@ $VerifyArgs = @{
 if ($RequireSignature) {
   $VerifyArgs.RequireSignature = $true
 }
+Write-Host "Verifying MSIX bundle and App Installer feed for $Architecture ($PackageVersion)"
 & (Join-Path $MsixRoot 'Test-PowerShellDistroMsixPackage.ps1') @VerifyArgs
 
 function Find-WindowsSdkTool {
@@ -109,6 +110,7 @@ function Assert-InstalledMsixPackage {
     [switch] $CheckPayloadSignatures
   )
 
+  Write-Host "Checking installed MSIX registration and App Installer feed for $Architecture ($ExpectedPackageVersion)"
   $ExpectedAppxArch = if ($Architecture -eq 'arm64') { 'Arm64' } else { 'X64' }
   $AllPackages = @(Get-AppxPackage -Name 'Devolutions.PowerShell')
   $Packages = @($AllPackages | Where-Object { -not $Publisher -or $_.Publisher -eq $Publisher })
@@ -141,6 +143,7 @@ function Assert-InstalledMsixPackage {
   if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
     throw "Installed MSIX is missing pwsh.exe in $InstallDir."
   }
+  Write-Host "Launching installed pwsh.exe for $Architecture ($ExpectedPackageVersion)"
   $ProbeLines = @(& $Exe -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString(); [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()')
   if ($LASTEXITCODE -ne 0 -or $ProbeLines.Count -lt 2) {
     throw "Installed MSIX pwsh.exe failed to run from $InstallDir (exit: $LASTEXITCODE, output: $($ProbeLines -join '; '))."
@@ -154,6 +157,7 @@ function Assert-InstalledMsixPackage {
 
   if ($CheckPayloadSignatures) {
     foreach ($BinaryName in 'pwsh.exe', 'pwsh.dll', 'System.Management.Automation.dll') {
+      Write-Host "Checking signature of installed $BinaryName"
       $BinaryPath = Join-Path $InstallDir $BinaryName
       $Sig = Get-AuthenticodeSignature -LiteralPath $BinaryPath
       if ($Sig.Status -ne 'Valid') {
@@ -165,6 +169,7 @@ function Assert-InstalledMsixPackage {
   return $Pkg
 }
 
+Write-Host "Checking for existing Devolutions.PowerShell MSIX registrations on $Architecture"
 $Existing = @(Get-AppxPackage -Name 'Devolutions.PowerShell')
 if ($Existing.Count -gt 0) {
   throw "Expected a clean runner, but Devolutions.PowerShell is already installed ($($Existing[0].PackageFullName))."
@@ -190,6 +195,7 @@ try {
       -ExpectedPowerShellVersion $PowerShellVersion `
       -ExpectedAppInstallerContent $PublishedFeedContent `
       -CheckPayloadSignatures
+    Write-Host "Uninstalling signed MSIX package $($Installed.PackageFullName)"
     Remove-AppxPackage -Package $Installed.PackageFullName
     if (@(Get-AppxPackage -Name 'Devolutions.PowerShell').Count -ne 0) {
       throw 'Removing the signed MSIX bundle left Devolutions.PowerShell installed.'
@@ -197,6 +203,7 @@ try {
   }
 
   if ($AllowEphemeralTestSigning) {
+    Write-Host 'Extracting MSIX payloads for upgrade fixtures'
     $SignToolPath = Find-WindowsSdkTool -ToolName 'signtool.exe'
     $MakeAppxPath = Find-WindowsSdkTool -ToolName 'makeappx.exe'
 
@@ -228,6 +235,7 @@ try {
       $ExtractedPayloads[$Arch] = $PayloadDir
     }
 
+    Write-Host 'Creating and trusting an ephemeral MSIX signing certificate'
     $TestSubject = "CN=Devolutions MSIX Test $([guid]::NewGuid().ToString('N').Substring(0, 8))"
     $Cert = New-SelfSignedCertificate `
       -Type Custom `
@@ -251,6 +259,7 @@ try {
     $PriorVersion = Get-PriorFourPartVersion -CurrentVersion $PackageVersion
     $Fixtures = @{}
     foreach ($FixtureVersion in $PriorVersion, $PackageVersion) {
+      Write-Host "Building MSIX upgrade fixture $FixtureVersion"
       $FixtureDir = Join-Path $Work "fixture-$FixtureVersion"
       & (Join-Path $MsixRoot 'New-ReleasePowerShellDistroMsix.ps1') `
         -X64PayloadDirectory $ExtractedPayloads['x64'] `
@@ -261,6 +270,7 @@ try {
         -OutputDirectory $FixtureDir
 
       # Sign inner MSIX packages and re-bundle + sign with signtool so Windows Deployment accepts the bundle offline.
+      Write-Host "Signing MSIX upgrade fixture $FixtureVersion"
       $FixtureBundlePath = Join-Path $FixtureDir "Devolutions.PowerShell-$FixtureVersion-win.msixbundle"
       $RepackDir = Join-Path $FixtureDir 'repack'
       New-Item -ItemType Directory -Path $RepackDir -Force | Out-Null
@@ -309,6 +319,7 @@ try {
       -ExpectedAppInstallerContent $Fixtures[$PackageVersion].FeedContent `
       -Publisher $TestSubject
 
+    Write-Host "Uninstalling upgraded MSIX package $($Upgraded.PackageFullName)"
     Remove-AppxPackage -Package $Upgraded.PackageFullName
     if (@(Get-AppxPackage -Name 'Devolutions.PowerShell' | Where-Object { $_.PackageFamilyName -eq $Upgraded.PackageFamilyName }).Count -ne 0) {
       throw 'Uninstalling upgraded MSIX bundle left Devolutions.PowerShell installed.'
@@ -321,6 +332,7 @@ try {
     Write-Host "Passed signed MSIX installation verification for $Architecture ($PackageVersion)."
   }
 } finally {
+  Write-Host 'Cleaning up MSIX test packages, certificate, and temporary files'
   foreach ($Leftover in @(Get-AppxPackage -Name 'Devolutions.PowerShell' -ErrorAction SilentlyContinue)) {
     Remove-AppxPackage -Package $Leftover.PackageFullName -ErrorAction SilentlyContinue
   }

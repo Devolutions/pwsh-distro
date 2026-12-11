@@ -221,6 +221,7 @@ jobs:
           path: current-msix
 
       - name: Exercise MSIX verification, install, upgrade, execution, and uninstall
+        timeout-minutes: 15
         shell: pwsh
         env:
           ARCHITECTURE: ${{ matrix.arch }}
