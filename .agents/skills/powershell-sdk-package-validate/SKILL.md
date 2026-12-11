@@ -1,6 +1,6 @@
 ---
 name: powershell-sdk-package-validate
-description: Builds and validates the local single-RID Devolutions.PowerShell.SDK package for a selected PowerShell channel (7.6 default or 7.7).
+description: Builds and validates the local single-RID Devolutions.PowerShell.SDK.Slim payload and full SDK wrapper for a selected PowerShell channel (7.6 default or 7.7).
 ---
 
 # powershell sdk package validate
@@ -62,9 +62,9 @@ pwsh .\.agents\skills\powershell-sdk-package-validate\scripts\Build-AndValidateL
 
 The canonical build writes under `output\local-sdk\<channel>\<rid>\` and emits:
 
-- `package\Devolutions.PowerShell.SDK.<version>.nupkg`
-- `package\Devolutions.PowerShell.SDK.Full.<version>.nupkg` (dependency-only full compatibility profile)
+- `package\Devolutions.PowerShell.SDK.Slim.<version>.nupkg` (PowerShell payload and essential dependencies)
+- `package\Devolutions.PowerShell.SDK.<version>.nupkg` (dependency-only full compatibility profile)
 - `PowerShell-AppHost\` source-built apphost files
-- validation output proving the slim-by-default dependency profile, optional dependency opt-ins, restore, build, framework-dependent publish, self-contained publish, apphost execution, and built-in module loading
+- validation output proving the Slim dependency profile, full SDK wrapper, optional dependency opt-ins, restore, build, framework-dependent publish, self-contained publish, apphost execution, and built-in module loading
 
 Do not stage generated `output\` contents.

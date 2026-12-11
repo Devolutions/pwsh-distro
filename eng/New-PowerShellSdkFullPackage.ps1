@@ -12,9 +12,9 @@ param(
   [Parameter(Mandatory)]
   [string] $TargetFramework,
 
-  [string] $PackageId = 'Devolutions.PowerShell.SDK.Full',
+  [string] $PackageId = 'Devolutions.PowerShell.SDK',
 
-  [string] $SdkPackageId = 'Devolutions.PowerShell.SDK',
+  [string] $SlimPackageId = "$PackageId.Slim",
 
   [string] $VendorName = 'Devolutions'
 )
@@ -30,6 +30,9 @@ if ($PackageVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
 if ($TargetFramework -notmatch '^net\d+\.\d+$') {
   throw "Invalid target framework '$TargetFramework', expected a value such as net10.0."
 }
+if ($PackageId -eq $SlimPackageId) {
+  throw 'The full SDK and Slim payload must have different package IDs.'
+}
 
 $ParsedVersion = [version]::Parse($PackageVersion)
 $NormalizedVersion = if ($ParsedVersion.Revision -eq 0) {
@@ -38,9 +41,11 @@ $NormalizedVersion = if ($ParsedVersion.Revision -eq 0) {
   $ParsedVersion.ToString()
 }
 
-$Dependencies = Get-PowerShellSdkFullPackageDependencyVersions -SdkProjectPath $SdkProjectPath
+$Dependencies = Get-PowerShellCliDependencyVersions -SdkProjectPath $SdkProjectPath
 $PackageRootPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackageRoot)
-Remove-Item -LiteralPath $PackageRootPath -Recurse -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $PackageRootPath) {
+  Remove-Item -LiteralPath $PackageRootPath -Recurse -Force
+}
 $PlaceholderDirectory = Join-Path $PackageRootPath "lib/$TargetFramework"
 New-Item -ItemType Directory -Path $PlaceholderDirectory -Force | Out-Null
 New-Item -ItemType File -Path (Join-Path $PlaceholderDirectory '_._') | Out-Null
@@ -78,14 +83,14 @@ Add-TextElement -Parent $Metadata -Name 'authors' -Value $VendorName
 Add-TextElement -Parent $Metadata -Name 'owners' -Value $VendorName
 Add-TextElement -Parent $Metadata -Name 'license' -Value 'MIT' -Attributes @{ type = 'expression' }
 Add-TextElement -Parent $Metadata -Name 'projectUrl' -Value 'https://github.com/Devolutions/pwsh-distro'
-Add-TextElement -Parent $Metadata -Name 'description' -Value "Full-compatibility profile of $SdkPackageId. References $SdkPackageId $NormalizedVersion together with the optional compatibility packages (System.ServiceModel, System.Data.SqlClient, System.DirectoryServices, System.Speech, System.IO.Ports, and others) that the slim $SdkPackageId package omits, so modules that depend on those assemblies load without extra package references."
+Add-TextElement -Parent $Metadata -Name 'description' -Value "PowerShell hosting SDK with compatibility dependencies for hosted modules. References $SlimPackageId $NormalizedVersion together with System.ServiceModel, System.Data.SqlClient, System.DirectoryServices, System.Speech, System.IO.Ports, and other compatibility packages. Reference $SlimPackageId directly for a reduced dependency graph."
 Add-TextElement -Parent $Metadata -Name 'tags' -Value 'PowerShell SDK compatibility'
 
 $DependenciesElement = $Metadata.AppendChild($Document.CreateElement('dependencies', $Namespace))
 $Group = $DependenciesElement.AppendChild($Document.CreateElement('group', $Namespace))
 $Group.SetAttribute('targetFramework', $TargetFramework)
 
-$DependencyVersions = [ordered]@{ $SdkPackageId = "[$NormalizedVersion]" }
+$DependencyVersions = [ordered]@{ $SlimPackageId = "[$NormalizedVersion]" }
 foreach ($Id in @($Dependencies.Keys | Sort-Object)) {
   $DependencyVersions[$Id] = [string] $Dependencies[$Id]
 }

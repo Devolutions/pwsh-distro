@@ -1,6 +1,6 @@
 # Devolutions PowerShell
 
-**Devolutions PowerShell** is an open, cross-platform distribution of PowerShell maintained by [Devolutions](https://devolutions.net). Built directly from upstream [`PowerShell/PowerShell`](https://github.com/PowerShell/PowerShell) source and code-signed by Devolutions, it provides ready-to-run **`pwsh` command-line installers and portable archives** for Windows, macOS, and Linux, as well as a slim **`.NET` hosting SDK** ([`Devolutions.PowerShell.SDK`](https://www.nuget.org/packages/Devolutions.PowerShell.SDK)) on NuGet.org.
+**Devolutions PowerShell** is an open, cross-platform distribution of PowerShell maintained by [Devolutions](https://devolutions.net). Built directly from upstream [`PowerShell/PowerShell`](https://github.com/PowerShell/PowerShell) source and code-signed by Devolutions, it provides ready-to-run **`pwsh` command-line installers and portable archives** for Windows, macOS, and Linux, as well as a **`.NET` hosting SDK** ([`Devolutions.PowerShell.SDK`](https://www.nuget.org/packages/Devolutions.PowerShell.SDK)) with full and slim dependency profiles.
 
 Originally created for Devolutions applications and shared openly for everyone, Devolutions PowerShell continues publishing traditional machine-wide **Windows `.msi` installers** (`x64` and `arm64`) across both **PowerShell 7.6 (LTS)** and **PowerShell 7.7 (STS)**—even after upstream PowerShell 7.7 moved Windows installer packaging to MSIX—alongside auto-updating Windows 11 **`.msixbundle`** packages, notarized **macOS `.pkg`** installers, **Linux `.deb` and `.rpm`** packages (`x64` and `arm64`), and **Alpine Linux** / portable `.tar.gz` archives.
 
@@ -252,7 +252,7 @@ $PSVersionTable | Select-Object PSVersion, PSEdition, Vendor
 
 Use [`Devolutions.PowerShell.SDK`](https://www.nuget.org/packages/Devolutions.PowerShell.SDK) from NuGet.org when embedding PowerShell in a `.NET` application or bundling a runnable `pwsh` executable alongside your app.
 
-The package preserves upstream assembly identities (`System.Management.Automation.dll`, `Microsoft.PowerShell.Commands.Utility.dll`, and built-in modules), making it a drop-in NuGet replacement for `Microsoft.PowerShell.SDK` while embedding Devolutions' source-built, signed assemblies directly (excluding Microsoft's SDK package IDs from your transitive restore graph). In addition to a [slim-by-default dependency graph](#slim-by-default-dependency-profile), the downstream runtime includes targeted hosting enhancements:
+The SDK preserves upstream assembly identities (`System.Management.Automation.dll`, `Microsoft.PowerShell.Commands.Utility.dll`, and built-in modules), making it a drop-in NuGet replacement for `Microsoft.PowerShell.SDK` while embedding Devolutions' source-built, signed assemblies (excluding Microsoft's SDK package IDs from your transitive restore graph). In addition to a choice of [full or slim dependency profiles](#dependency-profiles), the downstream runtime includes targeted hosting enhancements:
 
 - **Pluggable client remoting transports**: Extends PowerShell Remoting (PSRP) with a client transport provider registry so host applications and modules can supply custom session/command transports or opt-in replacements for built-in connection types such as WSMan.
 - **Isolated runspace module paths**: Supports overriding `PSModulePath` directly on `InitialSessionState`.
@@ -261,7 +261,7 @@ The package preserves upstream assembly identities (`System.Management.Automatio
 
 ### Choosing a package version and target framework
 
-Both channels publish under the `Devolutions.PowerShell.SDK` package ID:
+Both channels build matching `Devolutions.PowerShell.SDK` and `Devolutions.PowerShell.SDK.Slim` packages:
 
 | Channel | Target framework | NuGet version range | Notes |
 | --- | --- | --- | --- |
@@ -360,26 +360,47 @@ Leave `PowerShellSDKRuntimeNativeAppHostRuntimeIdentifiers` empty to stage every
 
 > When passing semicolon-delimited properties on the `dotnet` or `msbuild` CLI, escape semicolons as `%3B` (for example `/p:PowerShellSDKCopyPhases=Output%3BPublish`). PSGallery modules increase output size and several are script modules subject to the bundled execution policy.
 
-### Slim-by-default dependency profile
+### Dependency profiles
 
-`Devolutions.PowerShell.SDK` is **slim by default** to keep application restore graphs smaller and reduce ReadyToRun/publish overhead (note that slimming dependencies does not make PowerShell itself trimming or Native AOT compatible):
+| Package | Dependency profile | Intended use |
+| --- | --- | --- |
+| `Devolutions.PowerShell.SDK` | Full compatibility dependencies; a dependency-only wrapper over the exact matching Slim version. | General-purpose hosts such as PSU that load third-party modules. |
+| `Devolutions.PowerShell.SDK.Slim` | PowerShell payload and essential dependencies only. | Applications such as RDM that explicitly manage the APIs their hosted scripts require. |
+
+Both packages are built and published together at the same version. All PowerShell assemblies, apphosts, built-in modules, and MSBuild targets live in **Slim**, and flow transitively through the standard SDK. Apphost layout and other `PowerShellSDK*` properties work with either package.
+
+**Migration:** These profiles apply to releases built with this package split; already-published slim-only SDK releases are unchanged. Choose a release that publishes both IDs. PSU can keep referencing `Devolutions.PowerShell.SDK`; RDM and other consumers that need the reduced graph must switch to `Devolutions.PowerShell.SDK.Slim` when upgrading. Do not retain a direct reference to the standard SDK if the goal is to remain slim.
+
+Consumers that use a generated NuGet package-path property or hardcoded package-cache paths must locate payload files in `Devolutions.PowerShell.SDK.Slim`, not the standard SDK wrapper.
+
+#### Slim profile
+
+`Devolutions.PowerShell.SDK.Slim` keeps application restore graphs smaller and reduces ReadyToRun/publish overhead. This is dependency selection, not IL trimming: PowerShell itself is not made trimming or Native AOT compatible.
 
 - **Retained**: All core PowerShell assemblies, the full PowerShell type catalog, apphosts, built-in modules, external runtime dependencies (`Microsoft.PowerShell.Native`, `Microsoft.PowerShell.MarkdownRender`), and `System.Security.Cryptography.ProtectedData` (used for Windows DPAPI `SecureString` encryption).
-- **Omitted by default**: `Microsoft.Windows.Compatibility`; `System.ServiceModel.Http`, `NetTcp`, `NetFramingBase`, `Primitives`, and `Syndication`; `System.Data.SqlClient`, `Odbc`, and `OleDb`; `System.Speech`; `System.ComponentModel.Composition` and `Composition.Registration`; `System.Reflection.Context`; `System.DirectoryServices.AccountManagement` and `Protocols`; `System.Security.Cryptography.Xml`; `System.Net.Http.WinHttpHandler`; `System.Runtime.Caching`; and `System.IO.Ports` (plus its RID-specific native packages). *(Standalone Devolutions PowerShell CLI installers and archives re-add these compatibility packages automatically, and the [`Devolutions.PowerShell.SDK.Full`](#full-compatibility-profile-devolutionspowershellsdkfull) package restores them for hosted applications.)*
+- **Omitted from Slim**: `Microsoft.Windows.Compatibility`; `System.ServiceModel.Http`, `NetTcp`, `NetFramingBase`, `Primitives`, and `Syndication`; `System.Data.SqlClient`, `Odbc`, and `OleDb`; `System.Speech`; `System.ComponentModel.Composition` and `Composition.Registration`; `System.Reflection.Context`; `System.DirectoryServices.AccountManagement` and `Protocols`; `System.Security.Cryptography.Xml`; `System.Net.Http.WinHttpHandler`; `System.Runtime.Caching`; and `System.IO.Ports` (plus its RID-specific native packages).
 
-If your hosted scripts or modules require any omitted APIs (for example `System.Web.Services.Description` or WCF client packages), add an explicit `<PackageReference>` to your project—PowerShell's type catalog still resolves them automatically. When opting into `System.ServiceModel.Http`, also reference a patched `System.Security.Cryptography.Xml` explicitly and review NuGet security advisories, since WCF's transitive minimum can resolve an older version.
-
-### Full compatibility profile (`Devolutions.PowerShell.SDK.Full`)
-
-Hosts that load arbitrary third-party modules (for example Active Directory, Microsoft Graph, or database modules that expect `System.DirectoryServices.*`, `System.Data.SqlClient`, `System.ServiceModel.*`, `System.Speech`, or `System.IO.Ports`) can reference [`Devolutions.PowerShell.SDK.Full`](https://www.nuget.org/packages/Devolutions.PowerShell.SDK.Full) instead of `Devolutions.PowerShell.SDK`. It is a dependency-only package published with every SDK release at the same version. It pins `Devolutions.PowerShell.SDK` to exactly that version and adds every optional compatibility package omitted by the slim profile at the versions pinned by the PowerShell source (`Microsoft.Windows.Compatibility` itself is not referenced), so the restore graph matches the Standalone CLI archives:
+Use your selected release version for `PowerShellSdkVersion`:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Devolutions.PowerShell.SDK.Full" Version="7.6.10" />
+  <PackageReference Include="Devolutions.PowerShell.SDK.Slim" Version="$(PowerShellSdkVersion)" />
 </ItemGroup>
 ```
 
-Applications that only need a thin PowerShell host keep referencing `Devolutions.PowerShell.SDK` directly; both packages share the same version, apphost, and MSBuild properties.
+If your hosted scripts or modules require any omitted APIs (for example `System.Web.Services.Description` or WCF client packages), add an explicit `<PackageReference>` to your project—PowerShell's type catalog still resolves them automatically. When opting into `System.ServiceModel.Http`, also reference a patched `System.Security.Cryptography.Xml` explicitly and review NuGet security advisories, since WCF's transitive minimum can resolve an older version.
+
+#### Full compatibility profile
+
+`Devolutions.PowerShell.SDK` adds the compatibility packages to Slim at the versions pinned by the selected channel's PowerShell SDK source project, including an explicit `System.Security.Cryptography.Xml` version and the `Microsoft.Windows.Compatibility` metapackage (needed for transitive APIs such as `System.Web.Services.Description`). This restores the omitted assemblies for hosted modules, but does not guarantee compatibility with every module or platform.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Devolutions.PowerShell.SDK" Version="$(PowerShellSdkVersion)" />
+</ItemGroup>
+```
+
+Standalone CLI installers and archives continue to include the compatibility dependencies and the upstream `Microsoft.Windows.Compatibility` reference.
 
 ---
 
@@ -400,7 +421,7 @@ cd pwsh-distro
 - By default, `scripts\Initialize-Repository.ps1` enables `core.longpaths` on Windows (required to avoid `Filename too long` errors during PowerShell checkout) and initializes the default channel (`7.6` at `pwsh-src-7.6/`).
 - Pass `-Channel 7.7` to initialize `pwsh-src-7.7/`, or `-Channel All` to initialize both submodules.
 
-To build and validate a single-RID `Devolutions.PowerShell.SDK` package locally under `output\local-sdk\<channel>\<rid>\`:
+To build and validate the single-RID Slim payload and standard SDK wrapper locally under `output\local-sdk\<channel>\<rid>\`:
 
 ```powershell
 .\scripts\Build-LocalPowerShellSdk.ps1 -Validate

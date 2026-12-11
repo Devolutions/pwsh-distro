@@ -194,17 +194,17 @@ $OptionalNuspecEntries
     -SourceBuiltSdkProjectPath $SourceProject
 
   $NuspecFiles = @(Get-ChildItem -LiteralPath $PackageRoot -Filter '*.nuspec' -File)
-  if ($NuspecFiles.Count -ne 1 -or $NuspecFiles[0].Name -ne 'Devolutions.PowerShell.SDK.nuspec') {
-    throw 'Vendoring_UsesExistingSdkIdentity failed: expected exactly the existing SDK package identity.'
+  if ($NuspecFiles.Count -ne 1 -or $NuspecFiles[0].Name -ne 'Devolutions.PowerShell.SDK.Slim.nuspec') {
+    throw 'Vendoring_UsesSlimSdkIdentity failed: expected exactly the Slim SDK package identity.'
   }
   [xml] $VendoredNuspec = Get-Content -LiteralPath $NuspecFiles[0].FullName -Raw
   $Namespace = [System.Xml.XmlNamespaceManager]::new($VendoredNuspec.NameTable)
   $Namespace.AddNamespace('n', $VendoredNuspec.DocumentElement.NamespaceURI)
-  if ($VendoredNuspec.SelectSingleNode('/n:package/n:metadata/n:id', $Namespace).InnerText -ne 'Devolutions.PowerShell.SDK' -or
+  if ($VendoredNuspec.SelectSingleNode('/n:package/n:metadata/n:id', $Namespace).InnerText -ne 'Devolutions.PowerShell.SDK.Slim' -or
       $VendoredNuspec.SelectSingleNode('/n:package/n:metadata/n:version', $Namespace).InnerText -ne '7.6.9.2') {
-    throw 'Vendoring_UsesExistingSdkIdentity failed: package metadata changed unexpectedly.'
+    throw 'Vendoring_UsesSlimSdkIdentity failed: package metadata changed unexpectedly.'
   }
-  Write-Host 'PASS Vendoring_UsesExistingSdkIdentity'
+  Write-Host 'PASS Vendoring_UsesSlimSdkIdentity'
 
   foreach ($Framework in @('.NETCoreApp10.0', '.NETCoreApp9.0')) {
     $Dependencies = Get-FixtureDependencyMap -Nuspec $VendoredNuspec -TargetFramework $Framework
@@ -277,31 +277,55 @@ $OptionalNuspecEntries
   }
   Write-Host 'PASS CliDependencies_RestoreOmittedPackagesAtSourceVersions'
 
-  $FullStage = Join-Path $WorkRoot 'full-package'
-  & (Join-Path $PSScriptRoot 'New-PowerShellSdkFullPackage.ps1') `
-    -PackageRoot $FullStage `
-    -SdkProjectPath $SourceProject `
-    -PackageVersion '7.6.10.0' `
-    -TargetFramework 'net10.0' | Out-Null
-  [xml] $FullNuspec = Get-Content -LiteralPath (Join-Path $FullStage 'Devolutions.PowerShell.SDK.Full.nuspec') -Raw
-  $FullDependencies = Get-FixtureDependencyMap -Nuspec $FullNuspec -TargetFramework 'net10.0'
-  if ($FullDependencies['Devolutions.PowerShell.SDK'] -ne '[7.6.10]' -or
-      $FullDependencies.ContainsKey('Microsoft.Windows.Compatibility') -or
-      $FullDependencies.ContainsKey('System.Security.Cryptography.ProtectedData') -or
-      $FullDependencies['System.Data.SqlClient'] -ne '4.9.1' -or
-      $FullDependencies['System.ServiceModel.Http'] -ne '10.0.652802' -or
-      $FullDependencies.Count -ne ($OptionalIds.Count + 1)) {
-    throw 'FullPackage_ReferencesSdkAndOptionalDependencies failed.'
-  }
-  foreach ($Id in $OptionalIds | Where-Object { $_ -notmatch '^runtime\.' }) {
-    if (-not $FullDependencies.ContainsKey($Id)) {
-      throw "FullPackage_ReferencesSdkAndOptionalDependencies failed: '$Id' is missing."
+  foreach ($Case in @(
+      @{ Name = 'FullPackage_ReferencesSlimAndCompatibilityDependencies'; Version = '7.6.10.0'; Pin = '[7.6.10]'; Framework = 'net10.0' },
+      @{ Name = 'FullPackage_PreservesStsRevisionAndFramework'; Version = '7.7.1.2'; Pin = '[7.7.1.2]'; Framework = 'net11.0' })) {
+    $FullStage = Join-Path $WorkRoot $Case.Name
+    & (Join-Path $PSScriptRoot 'New-PowerShellSdkFullPackage.ps1') `
+      -PackageRoot $FullStage `
+      -SdkProjectPath $SourceProject `
+      -PackageVersion $Case.Version `
+      -TargetFramework $Case.Framework
+    [xml] $FullNuspec = Get-Content -LiteralPath (Join-Path $FullStage 'Devolutions.PowerShell.SDK.nuspec') -Raw
+    $FullNamespace = [System.Xml.XmlNamespaceManager]::new($FullNuspec.NameTable)
+    $FullNamespace.AddNamespace('n', $FullNuspec.DocumentElement.NamespaceURI)
+    if ($FullNuspec.SelectSingleNode('/n:package/n:metadata/n:id', $FullNamespace).InnerText -ne 'Devolutions.PowerShell.SDK' -or
+        $FullNuspec.SelectSingleNode('/n:package/n:metadata/n:version', $FullNamespace).InnerText -ne $Case.Version) {
+      throw "$($Case.Name) failed: the full profile must retain the standard SDK identity and requested version."
     }
+    $FullDependencies = Get-FixtureDependencyMap -Nuspec $FullNuspec -TargetFramework $Case.Framework
+    if ($FullDependencies['Devolutions.PowerShell.SDK.Slim'] -ne $Case.Pin -or
+        $FullDependencies['Microsoft.Windows.Compatibility'] -ne '10.0.14' -or
+        $FullDependencies.ContainsKey('System.Security.Cryptography.ProtectedData') -or
+        $FullDependencies.Count -ne ($OptionalIds.Count + 2)) {
+      throw "$($Case.Name) failed: expected an exact Slim version pin and compatibility dependencies."
+    }
+    foreach ($Id in $OptionalIds) {
+      $ExpectedVersion = switch ($Id) {
+        'System.Data.SqlClient' { '4.9.1'; break }
+        'System.ServiceModel.Http' { '10.0.652802'; break }
+        default { '10.0.14' }
+      }
+      if ($FullDependencies[$Id] -ne $ExpectedVersion) {
+        throw "$($Case.Name) failed: '$Id' must use source version '$ExpectedVersion'."
+      }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $FullStage "lib/$($Case.Framework)/_._") -PathType Leaf) -or
+        @(Get-ChildItem -LiteralPath $FullStage -Recurse -File).Count -ne 2) {
+      throw "$($Case.Name) failed: the full profile must contain only its nuspec and lib placeholder."
+    }
+    Write-Host "PASS $($Case.Name)"
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $FullStage 'lib/net10.0/_._') -PathType Leaf)) {
-    throw 'FullPackage_ReferencesSdkAndOptionalDependencies failed: lib placeholder is missing.'
-  }
-  Write-Host 'PASS FullPackage_ReferencesSdkAndOptionalDependencies'
+
+  Assert-FixtureThrows -Action {
+    & (Join-Path $PSScriptRoot 'New-PowerShellSdkFullPackage.ps1') `
+      -PackageRoot (Join-Path $WorkRoot 'self-dependent-sdk') `
+      -SdkProjectPath $SourceProject `
+      -PackageVersion '7.6.10.0' `
+      -TargetFramework 'net10.0' `
+      -SlimPackageId 'Devolutions.PowerShell.SDK'
+  } -ExpectedMessage '*must have different package IDs*'
+  Write-Host 'PASS FullPackage_RejectsSelfDependency'
 
   $InvalidProject = Join-Path $WorkRoot 'invalid.csproj'
   Set-Content -LiteralPath $InvalidProject -Value '<Project><ItemGroup><PackageReference Include="System.Data.SqlClient" Version="4.9.1" /></ItemGroup></Project>' -Encoding utf8

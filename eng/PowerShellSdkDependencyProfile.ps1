@@ -28,23 +28,6 @@ function Test-PowerShellSdkOptionalDependency {
   return $Id -in $OptionalPowerShellSdkDependencyIds -or $Id -match '^runtime\..*System\.IO\.Ports$'
 }
 
-function Get-PowerShellSdkFullPackageDependencyVersions {
-  param(
-    [Parameter(Mandatory)]
-    [string] $SdkProjectPath
-  )
-
-  $Dependencies = [ordered]@{}
-  $CliDependencies = Get-PowerShellCliDependencyVersions -SdkProjectPath $SdkProjectPath
-  foreach ($Id in $CliDependencies.Keys) {
-    if ($Id -ne 'Microsoft.Windows.Compatibility') {
-      $Dependencies[$Id] = $CliDependencies[$Id]
-    }
-  }
-
-  return $Dependencies
-}
-
 function Get-PowerShellCliDependencyVersions {
   param(
     [Parameter(Mandatory)]
