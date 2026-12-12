@@ -14,7 +14,10 @@ param(
 
   [switch] $RequireSignature,
 
-  [switch] $AllowEphemeralTestSigning
+  [switch] $AllowEphemeralTestSigning,
+
+  [ValidateRange(1, 300)]
+  [int] $RuntimeProbeTimeoutSeconds = 60
 )
 
 Set-StrictMode -Version 3.0
@@ -101,6 +104,52 @@ function Get-PriorFourPartVersion {
   throw "No prior four-part MSIX version can be derived from '$CurrentVersion'."
 }
 
+function Invoke-InstalledPowerShellProbe {
+  param(
+    [Parameter(Mandatory)] [string] $ExecutablePath,
+    [Parameter(Mandatory)] [string[]] $Arguments,
+    [Parameter(Mandatory)] [int] $TimeoutSeconds
+  )
+
+  $StartInfo = [System.Diagnostics.ProcessStartInfo]::new()
+  $StartInfo.FileName = $ExecutablePath
+  $StartInfo.UseShellExecute = $false
+  $StartInfo.CreateNoWindow = $true
+  $StartInfo.RedirectStandardOutput = $true
+  $StartInfo.RedirectStandardError = $true
+  foreach ($Argument in $Arguments) {
+    [void] $StartInfo.ArgumentList.Add($Argument)
+  }
+
+  $Process = $null
+  try {
+    $Process = [System.Diagnostics.Process]::Start($StartInfo)
+    if ($null -eq $Process) {
+      throw "Unable to start installed MSIX process: $ExecutablePath"
+    }
+
+    $StandardOutputTask = $Process.StandardOutput.ReadToEndAsync()
+    $StandardErrorTask = $Process.StandardError.ReadToEndAsync()
+    if (-not $Process.WaitForExit($TimeoutSeconds * 1000)) {
+      $Process.Kill($true)
+      $Process.WaitForExit()
+      $StandardOutput = $StandardOutputTask.GetAwaiter().GetResult()
+      $StandardError = $StandardErrorTask.GetAwaiter().GetResult()
+      throw "Installed MSIX process timed out after $TimeoutSeconds seconds: $ExecutablePath (stdout: $StandardOutput; stderr: $StandardError)."
+    }
+
+    [pscustomobject] @{
+      ExitCode = $Process.ExitCode
+      StandardOutput = $StandardOutputTask.GetAwaiter().GetResult()
+      StandardError = $StandardErrorTask.GetAwaiter().GetResult()
+    }
+  } finally {
+    if ($null -ne $Process) {
+      $Process.Dispose()
+    }
+  }
+}
+
 function Assert-InstalledMsixPackage {
   param(
     [Parameter(Mandatory)] [string] $ExpectedPackageVersion,
@@ -129,6 +178,14 @@ function Assert-InstalledMsixPackage {
     throw "Expected installed MSIX architecture '$ExpectedAppxArch', got '$($Pkg.Architecture)'."
   }
 
+  # A production feed can replace the version under test as soon as the package is activated.
+  Write-Host "Pausing automatic updates for test package $($Pkg.PackageFullName)"
+  Set-AppxPackageAutoUpdateSettings `
+    -PackageFamilyName $Pkg.PackageFamilyName `
+    -PauseUpdates `
+    -HoursToPause 1 `
+    -ErrorAction Stop | Out-Null
+
   $InstallDir = $Pkg.InstallLocation
   $InstalledFeedPath = Join-Path $InstallDir 'Update.appinstaller'
   if (-not (Test-Path -LiteralPath $InstalledFeedPath -PathType Leaf)) {
@@ -144,15 +201,32 @@ function Assert-InstalledMsixPackage {
     throw "Installed MSIX is missing pwsh.exe in $InstallDir."
   }
   Write-Host "Launching installed pwsh.exe for $Architecture ($ExpectedPackageVersion)"
-  $ProbeLines = @(& $Exe -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString(); [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()')
-  if ($LASTEXITCODE -ne 0 -or $ProbeLines.Count -lt 2) {
-    throw "Installed MSIX pwsh.exe failed to run from $InstallDir (exit: $LASTEXITCODE, output: $($ProbeLines -join '; '))."
+  $Probe = Invoke-InstalledPowerShellProbe `
+    -ExecutablePath $Exe `
+    -Arguments @(
+      '-NoLogo',
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '$PSVersionTable.PSVersion.ToString(); [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()'
+    ) `
+    -TimeoutSeconds $RuntimeProbeTimeoutSeconds
+  $ProbeLines = @($Probe.StandardOutput -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+  if ($Probe.ExitCode -ne 0 -or $ProbeLines.Count -lt 2) {
+    throw "Installed MSIX pwsh.exe failed to run from $InstallDir (exit: $($Probe.ExitCode), output: $($ProbeLines -join '; '), stderr: $($Probe.StandardError))."
   }
   if ($ProbeLines[0].Trim() -cne $ExpectedPowerShellVersion) {
     throw "Installed MSIX pwsh.exe reported version '$($ProbeLines[0].Trim())', expected '$ExpectedPowerShellVersion'."
   }
   if ($ProbeLines[1].Trim() -ine $ExpectedAppxArch) {
     throw "Installed MSIX pwsh.exe reported architecture '$($ProbeLines[1].Trim())', expected '$ExpectedAppxArch'."
+  }
+
+  $PackagesAfterLaunch = @(Get-AppxPackage -Name 'Devolutions.PowerShell' | Where-Object {
+    -not $Publisher -or $_.Publisher -eq $Publisher
+  })
+  if ($PackagesAfterLaunch.Count -ne 1 -or $PackagesAfterLaunch[0].PackageFullName -cne $Pkg.PackageFullName) {
+    throw "Launching installed MSIX changed the package registration from '$($Pkg.PackageFullName)' to: $(($PackagesAfterLaunch | ForEach-Object PackageFullName) -join ', ')."
   }
 
   if ($CheckPayloadSignatures) {
